@@ -1,0 +1,58 @@
+# SLIDESOL — Antigravity Workspace Rules
+
+These rules govern every file, component, copy string, API route, and visual decision in the SLIDESOL luxury slippers e-commerce platform.
+
+---
+
+## 1. Critical Functional Boundaries (Strictly Forbidden)
+
+- **Visual Inspiration ONLY:** Take inspiration from Gucci.com strictly for editorial whitespace, hierarchy, typography, smooth scroll pacing, and quiet navigation.
+- **DO NOT BUILD ANY OF THE FOLLOWING:**
+  - NO European/US payment gateways (Stripe, PayPal, Klarna, Afterpay, Apple Pay, SEPA). Payment is exclusively **Paystack** (GHS base: MTN MoMo, Telecel Cash, AT Money, Visa, Mastercard).
+  - NO European VAT/tax breakdown calculators at checkout.
+  - NO multi-language switchers (English only).
+  - NO "Book an In-Store Appointment" or concierge booking widgets.
+  - NO bloated 50-link mega-menus.
+  - NO generic rounded SaaS buttons or drop-shadow cards on the storefront.
+- **Product Domain:** SLIDESOL curates and sells **imported luxury slippers** (open-toe lifestyle slippers and slides) stocked in Ghana and shipped nationwide via Speedaf and worldwide via DHL. Never claim the slippers are manufactured locally in Accra, and never use sneaker/boot terminology.
+
+---
+
+## 2. Brand & Visual Design System
+
+### Color Tokens
+- Primary Canvas: `#FAF8F5` (Warm Alabaster)
+- Secondary Editorial Surface: `#EAE0D5` (Soft Beige)
+- Primary Brand Accent: `#6F4E37` (Coffee Brown)
+- Secondary Muted Accent: `#8C6D53` (Dusty Brown)
+- Primary Text / Ink: `#1F1814` (Espresso Black)
+- Secondary Text: `#5B4B40` (Muted Espresso)
+- Muted Text / Captions: `#7A6A5E` (Warm Slate — >= 4.5:1 contrast on `#FAF8F5`)
+- Studio Product Card Surface: `#FFFFFF` (Pure White — seamless studio photography blend)
+- Hairline Borders: `#D8CFC4` (1px subtle dividers)
+
+### Typography (`next/font/google`)
+- Editorial Display Headings: `Cormorant Garamond` (weights 300, 400, 500; refined letter spacing on display sizes only).
+- UI, Navigation, Product Codes & Pricing: `Plus Jakarta Sans` (weights 400, 500, 600).
+- All numbers, prices, stock counts, and metrics MUST use `tabular-nums`.
+
+### Hybrid Unslop Craft Standards
+- **Direction:** Sculpted, unhurried, tactile — grounded in warm limestone, saddle leather, roasted coffee beans, and white studio light.
+- **Signature Detail:** Quiet uppercase catalog stamp (`SLD-001`) paired with a single `1px` `#D8CFC4` hairline rule across product cards, PDP specs, order receipts, tracking stages, and admin rows.
+- **Casing:** Sentence case across UI labels, navigation, section headings, and tables. Reserve uppercase strictly for the `SLIDESOL` serif wordmark and `SLD-XXX` catalog codes.
+- **Geometry:** Sharp `0px`–`2px` architectural edges and `1px` hairlines on the Storefront (zero drop-shadow cards, zero pills on primary buttons). Restrained `4px`–`6px` controls in the Admin Dashboard.
+- **Spacing:** Strictly on a 4px grid (`4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128`).
+- **Icons:** Exclusively `lucide-react` at `16px` or `18px` with `strokeWidth={1.5}`, colored by text role. Zero emojis anywhere in UI or copy.
+- **Copy:** Quiet, direct, specific. No exclamation marks in UI chrome, no hype buzzwords ("seamless", "supercharge", "revolutionize", "unlock"), no trailing periods on headings/labels/buttons, no greeting headlines like "Welcome back!".
+- **Surface Purity:** No hue gradients, gradient text, colored glows, radial blobs, or neon borders.
+- **Motion:** Single easing curve `[0.22, 1, 0.36, 1]`. No looping `animate-pulse` on non-live items, no bouncy springs, no `transition-all`. Product cards keep a stationary outer frame with smooth opacity crossfade between Speaker View and Side View (max `1.03x` clipped internal image scale).
+
+---
+
+## 3. Technical & Operational Standards
+
+- **Stack:** Next.js App Router, TypeScript (strict), Tailwind CSS, Framer Motion, MongoDB (Mongoose).
+- **Ghana & International Logistics:** Ghana orders use **Speedaf** with Region + City/Area + Landmark/GhanaPost GPS (no mandatory ZIP). International orders use **DHL** with City + Street + Postal/ZIP and a clear customs/duties notice.
+- **Payments & Inventory Integrity:** Paystack payments are initialized in `GHS`, verified via `/api/paystack/verify` and HMAC SHA-512 `/api/webhooks/paystack`, and decrement variant/size stock atomically to prevent overselling.
+- **Images & SEO:** Every image uses `next/image` with proper portrait `3:4` sizing and descriptive `alt` attributes. Include `/sitemap.xml`, `/robots.txt`, and `Product`, `Organization`, and `BreadcrumbList` JSON-LD.
+- **Workspace Exclusion:** Keep the local `unslop/` reference directory excluded from `.gitignore`, TypeScript compilation, and Next.js builds.

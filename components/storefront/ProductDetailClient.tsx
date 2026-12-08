@@ -1,0 +1,1028 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  Heart,
+  MessageCircle,
+  Ruler,
+  ChevronDown,
+  X,
+  Check,
+  Camera,
+  Minus,
+  Plus,
+  Bell,
+  MapPin,
+} from "lucide-react";
+import { useStore } from "@/components/providers/StoreProvider";
+import { formatMoney, formatGHS } from "@/lib/currency";
+import { SITE_CONFIG, buildWhatsAppInquiryUrl } from "@/lib/site-config";
+import { ProductCard } from "@/components/storefront/ProductCard";
+import { FootScanner } from "@/components/storefront/FootScanner";
+import { ProductReviews } from "@/components/storefront/ProductReviews";
+import { useDialogAccessibility } from "@/components/storefront/useDialogAccessibility";
+import type { SerializedProduct } from "@/lib/catalog-service";
+
+interface ProductDetailClientProps {
+  product: SerializedProduct;
+  relatedProducts: SerializedProduct[];
+}
+
+export function ProductDetailClient({
+  product,
+  relatedProducts,
+}: ProductDetailClientProps) {
+  const router = useRouter();
+  const {
+    currency,
+    addToBag,
+    openDrawer,
+    isWishlisted,
+    toggleWishlist,
+    recentlyViewed,
+    recordRecentlyViewed,
+    footProfile,
+  } = useStore();
+
+  const [activeAngle, setActiveAngle] = useState<"speaker" | "side" | "top">("speaker");
+  const [selectedColorIndex, setSelectedColorIndex] = useState(0);
+  const currentVariant = product.variants[selectedColorIndex] || product.variants[0];
+
+  const firstAvailableSize =
+    currentVariant?.sizes.find((s) => s.stock > 0)?.size ||
+    currentVariant?.sizes[0]?.size ||
+    "";
+  const [selectedSize, setSelectedSize] = useState(firstAvailableSize);
+  const [quantity, setQuantity] = useState(1);
+  const [sizeUnit, setSizeUnit] = useState<"EU" | "US">("EU");
+  const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
+  const [sizeGuideTab, setSizeGuideTab] = useState<"scan" | "chart">("scan");
+  const [openAccordion, setOpenAccordion] = useState<string>("details");
+  const [addedNotice, setAddedNotice] = useState(false);
+  const [restockEmail, setRestockEmail] = useState("");
+  const [restockSubmitting, setRestockSubmitting] = useState(false);
+  const [restockFeedback, setRestockFeedback] = useState<{
+    type: "ok" | "error";
+    text: string;
+  } | null>(null);
+  const [scanUnavailableNotice, setScanUnavailableNotice] = useState<{
+    euSize: string;
+    message: string;
+  } | null>(null);
+  const [colorwaySwitchNotice, setColorwaySwitchNotice] = useState("");
+  const addedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeSizeGuide = useCallback(() => {
+    setSizeGuideOpen(false);
+    setScanUnavailableNotice(null);
+  }, []);
+  const sizeGuideDialogRef = useDialogAccessibility<HTMLDivElement>(
+    sizeGuideOpen,
+    closeSizeGuide
+  );
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current) {
+        clearTimeout(addedTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sizeGuideOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [sizeGuideOpen]);
+
+  function handleSelectColorway(nextIdx: number) {
+    setSelectedColorIndex(nextIdx);
+    setColorwaySwitchNotice("");
+    const nextVariant = product.variants[nextIdx];
+    if (!nextVariant) return;
+    const stillValid = nextVariant.sizes.some(
+      (s) => s.size === selectedSize && s.stock > 0
+    );
+    if (!stillValid) {
+      setSelectedSize(
+        nextVariant.sizes.find((s) => s.stock > 0)?.size ||
+          nextVariant.sizes[0]?.size ||
+          ""
+      );
+    }
+  }
+
+  useEffect(() => {
+    recordRecentlyViewed({
+      productCode: product.productCode,
+      name: product.name,
+      slug: product.slug,
+      image: product.images.speaker,
+      priceGHS: product.priceGHS,
+    });
+  }, [product, recordRecentlyViewed]);
+
+  const activeSizeObj = currentVariant?.sizes.find((s) => s.size === selectedSize);
+  const currentStock = activeSizeObj?.stock ?? 0;
+  const saved = isWishlisted(product._id);
+
+  const availableSizes = useMemo(
+    () =>
+      currentVariant?.sizes
+        .filter((s) => s.stock > 0)
+        .map((s) => s.size) || [],
+    [currentVariant]
+  );
+
+  function euToUsLabel(eu: string) {
+    const row = SITE_CONFIG.sizeChart.find((r) => r.eu === eu);
+    if (!row) return eu;
+    if (product.category === "Unisex") {
+      return `W ${row.usWomen} / M ${row.usMen}`;
+    }
+    return product.category === "Women" ? row.usWomen : row.usMen;
+  }
+
+  useEffect(() => {
+    setQuantity(1);
+    setRestockFeedback(null);
+  }, [selectedColorIndex, selectedSize]);
+
+  function handleAddToBag(goToCheckout = false) {
+    if (!currentVariant || !selectedSize || currentStock <= 0) return;
+
+    const safeQty = Math.max(1, Math.min(currentStock, quantity));
+
+    addToBag({
+      productId: product._id,
+      productCode: product.productCode,
+      name: product.name,
+      slug: product.slug,
+      image: product.images.speaker,
+      color: currentVariant.colorName,
+      colorHex: currentVariant.colorHex,
+      size: selectedSize,
+      quantity: safeQty,
+      unitPriceGHS: product.priceGHS,
+      maxStock: currentStock,
+    });
+
+    if (goToCheckout) {
+      router.push("/checkout");
+      return;
+    }
+
+    setAddedNotice(true);
+    openDrawer("bag");
+    if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = setTimeout(() => setAddedNotice(false), 2000);
+  }
+
+  async function handleRestockSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentVariant || !selectedSize || !restockEmail.trim() || restockSubmitting) {
+      return;
+    }
+    setRestockSubmitting(true);
+    setRestockFeedback(null);
+    try {
+      const res = await fetch("/api/back-in-stock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productCode: product.productCode,
+          productName: product.name,
+          color: currentVariant.colorName,
+          size: selectedSize,
+          email: restockEmail.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setRestockFeedback({
+          type: "error",
+          text: data.error || "Unable to save restock alert.",
+        });
+      } else {
+        setRestockFeedback({ type: "ok", text: data.message });
+        setRestockEmail("");
+      }
+    } catch {
+      setRestockFeedback({
+        type: "error",
+        text: "Network error while saving your restock alert.",
+      });
+    } finally {
+      setRestockSubmitting(false);
+    }
+  }
+
+  const angles: { key: "speaker" | "side" | "top"; label: string; src: string }[] = [
+    { key: "speaker", label: "Front view", src: product.images.speaker },
+    { key: "side", label: "Side view", src: product.images.side },
+    { key: "top", label: "Top view", src: product.images.top },
+  ];
+
+  const activeAngleObj =
+    angles.find((a) => a.key === activeAngle) || angles[0];
+  const activeImageSrc = activeAngleObj.src;
+
+  const recentExcludingCurrent = recentlyViewed.filter((r) => r.slug !== product.slug);
+
+  return (
+    <div className="mx-auto max-w-[1440px] px-4 pt-24 pb-20 sm:px-6 sm:pt-24 sm:pb-24 lg:px-10">
+      {/* Breadcrumb */}
+      <nav
+        aria-label="Breadcrumb"
+        className="mb-6 sm:mb-8 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted"
+      >
+        <Link href="/" className="inline-flex min-h-[44px] sm:min-h-0 sm:py-1 items-center hover:text-espresso">
+          Home
+        </Link>
+        <span>/</span>
+        <Link href="/collections/all" className="inline-flex min-h-[44px] sm:min-h-0 sm:py-1 items-center hover:text-espresso">
+          Collections
+        </Link>
+        <span>/</span>
+        <span className="min-w-0 truncate text-espresso">{product.name}</span>
+      </nav>
+
+      {/* Main PDP Grid */}
+      <div className="grid grid-cols-1 gap-8 sm:gap-10 lg:grid-cols-12 lg:gap-12">
+        {/* Left: Portrait 3:4 Studio Gallery */}
+        <div className="min-w-0 lg:col-span-7 lg:sticky lg:top-24 lg:self-start">
+          <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-12">
+            {/* Thumbnails */}
+            <div className="order-2 grid grid-cols-3 gap-2.5 sm:order-1 sm:col-span-2 sm:flex sm:flex-col sm:gap-3">
+              {angles.map((angle) => (
+                <button
+                  key={angle.key}
+                  type="button"
+                  aria-pressed={activeAngle === angle.key}
+                  onClick={() => setActiveAngle(angle.key)}
+                  className={`group relative aspect-[3/4] w-full overflow-hidden border bg-studio transition-colors duration-150 ${
+                    activeAngle === angle.key
+                      ? "border-espresso"
+                      : "border-hairline hover:border-dusty"
+                  }`}
+                >
+                  <Image
+                    src={angle.src}
+                    alt={`${product.name} — ${angle.label}`}
+                    fill
+                    sizes="(max-width: 640px) 30vw, 120px"
+                    className="object-cover"
+                  />
+                  <span className="absolute inset-x-0 bottom-0 bg-alabaster/90 py-1 text-[10px] font-medium text-espresso">
+                    {angle.label.replace(" view", "")}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {/* Primary 3:4 Portrait Stage */}
+            <div className="order-1 sm:order-2 sm:col-span-10">
+              <div className="relative aspect-[3/4] w-full lg:max-w-[calc((100svh-7.5rem)*0.75)] overflow-hidden border border-hairline bg-studio">
+                <Image
+                  src={activeImageSrc}
+                  alt={`${product.name} — ${activeAngleObj.label}`}
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 52vw"
+                  className="object-cover"
+                />
+                <span className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 bg-alabaster/90 px-2.5 py-1 sm:px-3 text-[11px] font-medium text-ink-secondary">
+                  {activeAngleObj.label}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Specs & Purchase Column */}
+        <div className="min-w-0 lg:col-span-5 lg:pl-4">
+          {/* Signature Catalog Stamp + 1px Hairline */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
+            <span className="text-xs font-medium tracking-[0.1em] text-ink-muted uppercase tabular-nums">
+              {product.productCode}
+            </span>
+            <span className="text-xs text-ink-muted">
+              {product.collectionName} · {product.category}
+            </span>
+          </div>
+
+          <h1 className="mt-4 font-serif text-3xl sm:text-4xl font-light text-espresso">
+            {product.name}
+          </h1>
+
+          {/* Price */}
+          <div className="mt-3 sm:mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="text-xl sm:text-2xl font-normal text-espresso tabular-nums">
+              {formatMoney(product.priceGHS, currency)}
+            </span>
+            {currency !== "GHS" && (
+              <span className="text-xs text-ink-muted tabular-nums">
+                Base settlement: {formatGHS(product.priceGHS)}
+              </span>
+            )}
+          </div>
+
+          <p className="mt-4 sm:mt-5 text-sm leading-relaxed text-ink-secondary">
+            {product.description}
+          </p>
+
+          {/* Color Selector */}
+          <div className="mt-7 sm:mt-8 border-t border-hairline pt-6">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-ink-muted">Colorway</span>
+              <span className="font-medium text-espresso">{currentVariant?.colorName}</span>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2.5 sm:gap-3">
+              {product.variants.map((variant, idx) => (
+                <button
+                  key={variant.colorName}
+                  type="button"
+                  aria-pressed={selectedColorIndex === idx}
+                  onClick={() => handleSelectColorway(idx)}
+                  aria-label={`Select color ${variant.colorName}`}
+                  className={`flex min-h-[44px] items-center gap-2 border px-3 py-2 text-xs transition-colors duration-150 ${
+                    selectedColorIndex === idx
+                      ? "border-espresso bg-studio text-espresso font-medium"
+                      : "border-hairline bg-alabaster text-ink-secondary hover:border-espresso"
+                  }`}
+                >
+                  <span
+                    style={{ backgroundColor: variant.colorHex }}
+                    className="h-3.5 w-3.5 shrink-0 border border-hairline"
+                  />
+                  <span>{variant.colorName}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Size Selector */}
+          <div className="mt-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-ink-muted">Size</span>
+                <div className="inline-flex border border-hairline bg-studio text-[11px]">
+                  {(["EU", "US"] as const).map((unit) => (
+                    <button
+                      key={unit}
+                      type="button"
+                      aria-pressed={sizeUnit === unit}
+                      onClick={() => setSizeUnit(unit)}
+                      className={`min-h-[44px] sm:min-h-[36px] min-w-[44px] sm:min-w-[36px] px-2.5 font-medium transition-colors duration-150 ${
+                        sizeUnit === unit
+                          ? "bg-espresso text-alabaster"
+                          : "text-ink-secondary hover:text-espresso"
+                      }`}
+                    >
+                      {unit}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSizeGuideTab("scan");
+                    setSizeGuideOpen(true);
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-medium text-coffee hover:underline"
+                >
+                  <Camera size={16} strokeWidth={1.5} />
+                  <span>Scan my foot</span>
+                </button>
+                <span className="text-hairline" aria-hidden="true">|</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSizeGuideTab("chart");
+                    setSizeGuideOpen(true);
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 text-xs text-ink-secondary hover:text-espresso"
+                >
+                  <Ruler size={16} strokeWidth={1.5} />
+                  <span>Size chart</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Saved Foot Fit Recommendation Banner */}
+            {footProfile && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-hairline bg-beige/40 px-3.5 py-2.5 text-xs">
+                <span className="text-ink-secondary tabular-nums">
+                  Your measured fit:{" "}
+                  <strong className="font-medium text-espresso">
+                    EU {footProfile.recommendedEu}
+                  </strong>{" "}
+                  ({footProfile.lengthCm.toFixed(1)} cm)
+                </span>
+                {currentVariant?.sizes.some(
+                  (s) => s.size === footProfile.recommendedEu && s.stock > 0
+                ) ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSize(footProfile.recommendedEu)}
+                    className="inline-flex min-h-[44px] -my-2 px-1 items-center font-medium text-coffee hover:underline"
+                  >
+                    {selectedSize === footProfile.recommendedEu
+                      ? "Selected"
+                      : `Select EU ${footProfile.recommendedEu}`}
+                  </button>
+                ) : (
+                  <span className="text-ink-muted">Unavailable in this colorway</span>
+                )}
+              </div>
+            )}
+
+            <div
+              className={`mt-3 grid gap-2 ${
+                sizeUnit === "US" && product.category === "Unisex"
+                  ? "grid-cols-3 sm:grid-cols-4"
+                  : "grid-cols-4 sm:grid-cols-5"
+              }`}
+            >
+              {currentVariant?.sizes.map((s) => {
+                const out = s.stock <= 0;
+                const active = selectedSize === s.size;
+                const displayLabel = sizeUnit === "EU" ? s.size : euToUsLabel(s.size);
+                return (
+                  <button
+                    key={s.size}
+                    type="button"
+                    aria-pressed={active}
+                    aria-label={`${sizeUnit} ${displayLabel}${out ? ", sold out" : ""}`}
+                    onClick={() => {
+                      setSelectedSize(s.size);
+                      setColorwaySwitchNotice("");
+                    }}
+                    className={`h-11 border px-1.5 font-medium tabular-nums transition-colors duration-150 ${
+                      sizeUnit === "US" && product.category === "Unisex"
+                        ? "text-[11px]"
+                        : "text-xs"
+                    } ${
+                      active
+                        ? out
+                          ? "border-coffee bg-beige text-espresso line-through"
+                          : "border-espresso bg-espresso text-alabaster"
+                        : out
+                          ? "border-hairline bg-beige/40 text-ink-muted line-through hover:border-coffee"
+                          : "border-hairline bg-studio text-espresso hover:border-espresso"
+                    }`}
+                  >
+                    {displayLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            {colorwaySwitchNotice && (
+              <p className="mt-2.5 text-xs text-coffee" role="status" aria-live="polite">
+                {colorwaySwitchNotice}
+              </p>
+            )}
+
+            {/* Live Stock / Low-Stock Indicator */}
+            <div className="mt-3 text-xs tabular-nums" aria-live="polite">
+              {currentStock === 0 ? (
+                <span className="text-red-700 font-medium">
+                  Out of stock in EU {selectedSize} — leave your email below for restock notice
+                </span>
+              ) : currentStock <= 3 ? (
+                <span className="text-coffee font-medium">
+                  Only {currentStock} {currentStock === 1 ? "pair" : "pairs"} left in EU {selectedSize}
+                </span>
+              ) : (
+                <span className="text-ink-muted">In stock · Ready for dispatch from Accra</span>
+              )}
+            </div>
+
+            {/* Back-in-Stock Alert Form when Selected Size is Sold Out */}
+            {currentStock === 0 && (
+              <form
+                onSubmit={handleRestockSubmit}
+                className="mt-4 border border-hairline bg-beige/40 p-4 space-y-2.5"
+              >
+                <div className="flex items-center gap-2 text-xs font-medium text-espresso">
+                  <Bell size={16} strokeWidth={1.5} className="text-coffee shrink-0" />
+                  <span className="tabular-nums">Notify me when EU {selectedSize} returns</span>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <label htmlFor="restock-email" className="sr-only">
+                    Email address for restock alert
+                  </label>
+                  <input
+                    id="restock-email"
+                    type="email"
+                    required
+                    value={restockEmail}
+                    onChange={(e) => setRestockEmail(e.target.value)}
+                    placeholder="Email address"
+                    className="h-11 min-w-0 flex-1 border border-hairline bg-studio px-3 text-xs text-espresso focus:border-espresso focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={restockSubmitting}
+                    className="h-11 bg-espresso px-4 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {restockSubmitting ? "Saving..." : "Notify me"}
+                  </button>
+                </div>
+                {restockFeedback && (
+                  <p
+                    role={restockFeedback.type === "error" ? "alert" : "status"}
+                    aria-live="polite"
+                    className={`text-xs ${
+                      restockFeedback.type === "error" ? "text-red-700" : "text-coffee"
+                    }`}
+                  >
+                    {restockFeedback.text}
+                  </p>
+                )}
+              </form>
+            )}
+          </div>
+
+          {/* Quantity & Primary Actions */}
+          <div className="mt-8 space-y-3">
+            <div className="flex gap-3">
+              {currentStock > 0 && (
+                <div className="flex h-12 shrink-0 items-center border border-hairline bg-studio">
+                  <button
+                    type="button"
+                    disabled={quantity <= 1}
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    aria-label="Decrease quantity"
+                    className="flex h-full w-11 items-center justify-center text-espresso hover:bg-beige transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                  >
+                    <Minus size={16} strokeWidth={1.5} />
+                  </button>
+                  <span className="w-8 text-center text-sm font-medium text-espresso tabular-nums">
+                    {quantity}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={quantity >= currentStock}
+                    onClick={() => setQuantity((q) => Math.min(currentStock, q + 1))}
+                    aria-label="Increase quantity"
+                    className="flex h-full w-11 items-center justify-center text-espresso hover:bg-beige transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                  >
+                    <Plus size={16} strokeWidth={1.5} />
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={currentStock <= 0}
+                onClick={() => handleAddToBag(false)}
+                className="flex h-12 flex-1 items-center justify-center gap-2 bg-espresso text-sm font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-espresso"
+              >
+                {currentStock <= 0 ? (
+                  <span>Sold out</span>
+                ) : addedNotice ? (
+                  <>
+                    <Check size={16} strokeWidth={1.5} />
+                    <span>Added to bag</span>
+                  </>
+                ) : (
+                  <span>Add to bag</span>
+                )}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2">
+              <button
+                type="button"
+                disabled={currentStock <= 0}
+                onClick={() => handleAddToBag(true)}
+                className="h-12 border border-espresso bg-alabaster text-sm font-medium text-espresso hover:bg-beige transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-alabaster"
+              >
+                {currentStock <= 0 ? "Sold out" : "Buy now"}
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={saved}
+                onClick={() => toggleWishlist(product._id)}
+                className="flex h-12 items-center justify-center gap-2 border border-hairline bg-studio text-sm font-medium text-espresso hover:border-espresso transition-colors duration-150"
+              >
+                <Heart
+                  size={16}
+                  strokeWidth={1.5}
+                  className={saved ? "fill-coffee text-coffee" : ""}
+                />
+                <span>{saved ? "Saved to wishlist" : "Save to wishlist"}</span>
+              </button>
+            </div>
+
+            {/* Minimalist WhatsApp Inquiry Link */}
+            <a
+              href={buildWhatsAppInquiryUrl({
+                productName: product.name,
+                productCode: product.productCode,
+                color: currentVariant?.colorName,
+                size: selectedSize,
+              })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 border-b border-hairline text-xs font-medium text-ink-secondary hover:text-espresso transition-colors duration-150"
+            >
+              <MessageCircle size={16} strokeWidth={1.5} />
+              <span>Inquire via WhatsApp</span>
+            </a>
+          </div>
+
+          {/* Accordion Tabs */}
+          <div className="mt-8 divide-y divide-hairline border-t border-b border-hairline">
+            {[
+              {
+                id: "details",
+                title: "Product details",
+                content: (
+                  <ul className="space-y-2 text-sm text-ink-secondary list-disc pl-4">
+                    {(product.details.length > 0
+                      ? product.details
+                      : [
+                          "Hand-finished upper in earth-toned leather",
+                          "Anatomically sculpted footbed for warm-climate wear",
+                          "Delivered in an unbleached cotton SLIDESOL dust bag",
+                        ]
+                    ).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                ),
+              },
+              {
+                id: "delivery",
+                title: "Ghana & international delivery",
+                content: (
+                  <div className="space-y-2.5 text-sm text-ink-secondary leading-relaxed tabular-nums">
+                    <p>
+                      <strong className="font-medium text-espresso">Ghana (Speedaf):</strong>{" "}
+                      Greater Accra GHS 40 (1–2 business days), Kumasi GHS 50 (2–3 business days), Other Regions GHS 70 (2–4 business days). Provide your Landmark or GhanaPost GPS at checkout.
+                    </p>
+                    <p>
+                      <strong className="font-medium text-espresso">International (DHL Express):</strong>{" "}
+                      Dispatched from Accra across West Africa (GHS 350), UK &amp; Europe (GHS 550), North America (GHS 650), and Worldwide (GHS 750). Local destination customs duties, if applicable, are collected directly by DHL.
+                    </p>
+                  </div>
+                ),
+              },
+              {
+                id: "stores",
+                title: "Store availability",
+                content: (
+                  <div className="space-y-3 text-xs text-ink-secondary">
+                    {SITE_CONFIG.stores.map((store) => (
+                      <div
+                        key={store.id}
+                        className="flex items-start justify-between gap-3 border-b border-hairline pb-2.5 last:border-b-0 last:pb-0"
+                      >
+                        <div className="flex items-start gap-2">
+                          <MapPin size={16} strokeWidth={1.5} className="mt-0.5 text-coffee shrink-0" />
+                          <div>
+                            <p className="font-medium text-espresso">{store.name}</p>
+                            <p className="text-ink-muted">{store.address}</p>
+                          </div>
+                        </div>
+                        <span className="shrink-0 font-medium text-coffee">
+                          {currentStock > 0 ? "Available" : "Check desk"}
+                        </span>
+                      </div>
+                    ))}
+                    <Link
+                      href="/stores"
+                      className="inline-flex min-h-[44px] sm:min-h-0 sm:pt-1 items-center font-medium text-espresso underline underline-offset-4 hover:text-coffee"
+                    >
+                      View all stores &amp; map directions
+                    </Link>
+                  </div>
+                ),
+              },
+              {
+                id: "returns",
+                title: "Returns & exchanges",
+                content: (
+                  <p className="text-sm text-ink-secondary leading-relaxed tabular-nums">
+                    Unworn slippers in original packaging may be returned or exchanged for another size within 14 days of delivery. Start a self-service request anytime inside My SLIDESOL.
+                  </p>
+                ),
+              },
+            ].map((tab) => {
+              const isOpen = openAccordion === tab.id;
+              const panelId = `pdp-accordion-${tab.id}`;
+              return (
+                <div key={tab.id}>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={panelId}
+                    onClick={() => setOpenAccordion(isOpen ? "" : tab.id)}
+                    className="flex min-h-[48px] w-full items-center justify-between py-3.5 text-left text-sm font-medium text-espresso"
+                  >
+                    <span>{tab.title}</span>
+                    <ChevronDown
+                      size={16}
+                      strokeWidth={1.5}
+                      className={`shrink-0 text-ink-muted transition-transform duration-200 ${
+                        isOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div id={panelId} className="pb-5">
+                      {tab.content}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Per-Product Customer Reviews & Ratings */}
+      <ProductReviews productCode={product.productCode} productName={product.name} />
+
+      {/* Recently Viewed (from localStorage) */}
+      {recentExcludingCurrent.length > 0 && (
+        <section className="mt-16 sm:mt-24 border-t border-hairline pt-12 sm:pt-14">
+          <p className="text-xs font-medium text-ink-muted">Your browsing archive</p>
+          <h2 className="mt-1 font-serif text-2xl sm:text-3xl font-normal text-espresso">
+            Recently viewed
+          </h2>
+          <div className="mt-6 sm:mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 lg:grid-cols-5">
+            {recentExcludingCurrent.slice(0, 5).map((item) => (
+              <Link key={item.slug} href={`/product/${item.slug}`} className="group block min-w-0">
+                <div className="relative aspect-[3/4] border border-hairline bg-studio overflow-hidden">
+                  <Image
+                    src={item.image}
+                    alt={item.name}
+                    fill
+                    sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
+                    className="object-cover transition-transform duration-500 ease-editorial group-hover:scale-[1.03]"
+                  />
+                </div>
+                <p className="mt-2.5 text-[10px] sm:text-[11px] font-medium tracking-wider text-ink-muted uppercase tabular-nums">
+                  {item.productCode}
+                </p>
+                <p className="mt-0.5 text-[13px] sm:text-sm font-medium text-espresso truncate group-hover:text-coffee">
+                  {item.name}
+                </p>
+                <p className="text-xs text-ink-secondary tabular-nums">
+                  {formatMoney(item.priceGHS, currency)}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Related Products */}
+      {relatedProducts.length > 0 && (
+        <section className="mt-16 sm:mt-24 border-t border-hairline pt-12 sm:pt-14">
+          <p className="text-xs font-medium text-ink-muted">Paired from the archive</p>
+          <h2 className="mt-1 font-serif text-2xl sm:text-3xl font-normal text-espresso">
+            Related slippers
+          </h2>
+          <div className="mt-6 sm:mt-8 grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 sm:gap-y-12 lg:grid-cols-4">
+            {relatedProducts.slice(0, 4).map((p) => (
+              <ProductCard key={p.productCode} product={p} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Interactive Size & Camera Foot-Measuring Guide Modal */}
+      {sizeGuideOpen && (
+        <div
+          ref={sizeGuideDialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="size-guide-title"
+          tabIndex={-1}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 focus:outline-none"
+        >
+          <div
+            onClick={closeSizeGuide}
+            aria-hidden="true"
+            className="absolute inset-0 bg-espresso/50"
+          />
+          <div className="relative z-10 max-h-[92dvh] w-full max-w-4xl overflow-y-auto border border-hairline bg-alabaster p-5 sm:p-8">
+            <div className="flex items-start justify-between gap-3 border-b border-hairline pb-4">
+              <div>
+                <p className="text-xs text-ink-muted">SLIDESOL Fit Studio</p>
+                <h2
+                  id="size-guide-title"
+                  className="mt-1 font-serif text-xl sm:text-2xl font-normal text-espresso"
+                >
+                  Foot size scanner &amp; sizing guide
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={closeSizeGuide}
+                aria-label="Close size guide"
+                className="flex h-11 w-11 -mr-2 -mt-1 shrink-0 items-center justify-center text-espresso hover:opacity-70"
+              >
+                <X size={18} strokeWidth={1.5} />
+              </button>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Sizing guide views"
+              className="mt-4 flex flex-wrap gap-2 border-b border-hairline pb-4"
+            >
+              <button
+                id="size-guide-tab-scan"
+                type="button"
+                role="tab"
+                aria-selected={sizeGuideTab === "scan"}
+                aria-controls="size-guide-panel-scan"
+                onClick={() => setSizeGuideTab("scan")}
+                className={`inline-flex h-11 items-center gap-2 border px-4 text-xs font-medium transition-colors duration-150 ${
+                  sizeGuideTab === "scan"
+                    ? "border-espresso bg-espresso text-alabaster"
+                    : "border-hairline bg-studio text-espresso hover:border-espresso"
+                }`}
+              >
+                <Camera size={16} strokeWidth={1.5} />
+                <span>Scan foot with camera</span>
+              </button>
+              <button
+                id="size-guide-tab-chart"
+                type="button"
+                role="tab"
+                aria-selected={sizeGuideTab === "chart"}
+                aria-controls="size-guide-panel-chart"
+                onClick={() => setSizeGuideTab("chart")}
+                className={`inline-flex h-11 items-center gap-2 border px-4 text-xs font-medium transition-colors duration-150 ${
+                  sizeGuideTab === "chart"
+                    ? "border-espresso bg-espresso text-alabaster"
+                    : "border-hairline bg-studio text-espresso hover:border-espresso"
+                }`}
+              >
+                <Ruler size={16} strokeWidth={1.5} />
+                <span>EU / US / CM chart</span>
+              </button>
+            </div>
+
+            {sizeGuideTab === "scan" ? (
+              <div
+                id="size-guide-panel-scan"
+                role="tabpanel"
+                aria-labelledby="size-guide-tab-scan"
+                className="mt-5 space-y-4"
+              >
+                {scanUnavailableNotice && (
+                  <div
+                    role="alert"
+                    className="border border-coffee/50 bg-beige/60 p-4 text-xs text-espresso space-y-2"
+                  >
+                    <p className="font-medium">{scanUnavailableNotice.message}</p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Link
+                        href={`/collections/all?size=${encodeURIComponent(scanUnavailableNotice.euSize)}`}
+                        onClick={() => setSizeGuideOpen(false)}
+                        className="font-medium text-coffee underline underline-offset-2"
+                      >
+                        Browse slippers in EU {scanUnavailableNotice.euSize}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setScanUnavailableNotice(null)}
+                        className="text-ink-secondary hover:text-espresso"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <FootScanner
+                  compact
+                  availableSizes={availableSizes}
+                  onSwitchColorway={(euSize) => {
+                    const otherIdx = product.variants.findIndex(
+                      (v, idx) =>
+                        idx !== selectedColorIndex &&
+                        v.sizes.some((s) => s.size === euSize && s.stock > 0)
+                    );
+                    if (otherIdx !== -1) {
+                      setSelectedColorIndex(otherIdx);
+                      setSelectedSize(euSize);
+                      setScanUnavailableNotice(null);
+                      setColorwaySwitchNotice(
+                        `Switched to ${product.variants[otherIdx].colorName} where EU ${euSize} is in stock.`
+                      );
+                      setSizeGuideOpen(false);
+                      return true;
+                    }
+                    return false;
+                  }}
+                  onApplySize={(euSize) => {
+                    const availableInCurrent = currentVariant?.sizes.some(
+                      (s) => s.size === euSize && s.stock > 0
+                    );
+                    if (availableInCurrent) {
+                      setSelectedSize(euSize);
+                      setScanUnavailableNotice(null);
+                      setColorwaySwitchNotice("");
+                      setSizeGuideOpen(false);
+                      return;
+                    }
+
+                    const otherIdx = product.variants.findIndex(
+                      (v, idx) =>
+                        idx !== selectedColorIndex &&
+                        v.sizes.some((s) => s.size === euSize && s.stock > 0)
+                    );
+                    if (otherIdx !== -1) {
+                      setSelectedColorIndex(otherIdx);
+                      setSelectedSize(euSize);
+                      setScanUnavailableNotice(null);
+                      setColorwaySwitchNotice(
+                        `Switched to ${product.variants[otherIdx].colorName} where EU ${euSize} is in stock.`
+                      );
+                      setSizeGuideOpen(false);
+                      return;
+                    }
+
+                    setScanUnavailableNotice({
+                      euSize,
+                      message: `EU ${euSize} is currently out of stock across all colorways of ${product.name}. Your current selection was not changed.`,
+                    });
+                  }}
+                />
+              </div>
+            ) : (
+              <div
+                id="size-guide-panel-chart"
+                role="tabpanel"
+                aria-labelledby="size-guide-tab-chart"
+              >
+                <div className="mt-5 grid grid-cols-1 gap-4 bg-beige/45 p-4 text-xs leading-relaxed text-ink-secondary sm:grid-cols-3">
+                  <div>
+                    <p className="font-medium text-espresso">1. Trace flat</p>
+                    <p className="mt-1">
+                      Stand barefoot with your heel lightly touching a wall on a blank sheet of paper.
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-medium text-espresso">2. Measure length</p>
+                    <p className="mt-1">
+                      Mark the tip of your longest toe and measure heel-to-toe in centimeters (CM).
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-medium text-espresso">3. Open-toe fit</p>
+                    <p className="mt-1">
+                      If you fall between two sizes or have a wide instep, step up one EU size for relaxed heel clearance.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-6 overflow-x-auto">
+                  <table className="w-full min-w-[440px] border-collapse text-left text-xs tabular-nums">
+                    <thead>
+                      <tr className="border-b border-hairline text-ink-muted">
+                        <th className="py-2.5 pr-4 font-medium whitespace-nowrap">EU</th>
+                        <th className="py-2.5 pr-4 font-medium whitespace-nowrap">US Women</th>
+                        <th className="py-2.5 pr-4 font-medium whitespace-nowrap">US Men</th>
+                        <th className="py-2.5 pr-4 font-medium whitespace-nowrap">UK</th>
+                        <th className="py-2.5 font-medium whitespace-nowrap">Foot length (CM)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-hairline">
+                      {SITE_CONFIG.sizeChart.map((row) => (
+                        <tr key={row.eu} className="hover:bg-beige/30">
+                          <td className="py-2.5 pr-4 font-medium text-espresso whitespace-nowrap">{row.eu}</td>
+                          <td className="py-2.5 pr-4 text-ink-secondary whitespace-nowrap">{row.usWomen}</td>
+                          <td className="py-2.5 pr-4 text-ink-secondary whitespace-nowrap">{row.usMen}</td>
+                          <td className="py-2.5 pr-4 text-ink-secondary whitespace-nowrap">{row.uk}</td>
+                          <td className="py-2.5 text-espresso whitespace-nowrap">{row.cm} cm</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

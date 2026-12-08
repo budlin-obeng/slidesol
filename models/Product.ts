@@ -1,0 +1,106 @@
+import mongoose, { Schema, Document, Model } from "mongoose";
+
+export interface ISizeStock {
+  size: string;
+  stock: number;
+}
+
+export interface IProductVariant {
+  colorName: string;
+  colorHex: string;
+  sizes: ISizeStock[];
+}
+
+export interface IProduct extends Document {
+  productCode: string;
+  name: string;
+  slug: string;
+  collectionName: string;
+  category: "Men" | "Women" | "Unisex";
+  style: string;
+  priceGHS: number;
+  description: string;
+  details: string[];
+  images: {
+    speaker: string;
+    side: string;
+    top: string;
+  };
+  variants: IProductVariant[];
+  flags: {
+    isNewArrival: boolean;
+    isBestSeller: boolean;
+    isFeatured: boolean;
+  };
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const SizeStockSchema = new Schema<ISizeStock>(
+  {
+    size: { type: String, required: true, trim: true },
+    stock: { type: Number, required: true, min: 0, default: 0 },
+  },
+  { _id: false }
+);
+
+const VariantSchema = new Schema<IProductVariant>(
+  {
+    colorName: { type: String, required: true, trim: true },
+    colorHex: { type: String, required: true, trim: true },
+    sizes: { type: [SizeStockSchema], required: true, default: [] },
+  },
+  { _id: false }
+);
+
+const ProductSchema = new Schema<IProduct>(
+  {
+    productCode: {
+      type: String,
+      required: true,
+      unique: true,
+      uppercase: true,
+      trim: true,
+      index: true,
+    },
+    name: { type: String, required: true, trim: true },
+    slug: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
+      index: true,
+    },
+    collectionName: { type: String, required: true, trim: true, index: true },
+    category: {
+      type: String,
+      required: true,
+      enum: ["Men", "Women", "Unisex"],
+      index: true,
+    },
+    style: { type: String, required: true, trim: true, index: true },
+    priceGHS: { type: Number, required: true, min: 0 },
+    description: { type: String, required: true, trim: true },
+    details: { type: [String], default: [] },
+    images: {
+      speaker: { type: String, required: true },
+      side: { type: String, required: true },
+      top: { type: String, required: true },
+    },
+    variants: { type: [VariantSchema], required: true, default: [] },
+    flags: {
+      isNewArrival: { type: Boolean, default: false, index: true },
+      isBestSeller: { type: Boolean, default: false, index: true },
+      isFeatured: { type: Boolean, default: false, index: true },
+    },
+  },
+  { timestamps: true }
+);
+
+ProductSchema.index({ name: "text", productCode: "text", collectionName: "text", style: "text" });
+
+const Product: Model<IProduct> =
+  mongoose.models.Product || mongoose.model<IProduct>("Product", ProductSchema);
+
+export default Product;

@@ -1,0 +1,1365 @@
+"use client";
+
+import React, { useEffect, useState, useCallback } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import {
+  Plus,
+  Trash2,
+  Upload,
+  Edit3,
+  ExternalLink,
+  CheckCircle2,
+  Loader2,
+  X,
+} from "lucide-react";
+import { formatGHS } from "@/lib/currency";
+import type { SerializedProduct } from "@/lib/catalog-service";
+
+const DEFAULT_SIZES = ["38", "39", "40", "41", "42", "43", "44"];
+const DEFAULT_SPEAKER_IMG = "/images/products/sld-001-speaker.jpg";
+const DEFAULT_SIDE_IMG = "/images/products/sld-001-side.jpg";
+const DEFAULT_TOP_IMG = "/images/products/sld-001-top.jpg";
+
+const FOCUS_RING =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coffee/40";
+
+const COLORWAY_PRESETS = [
+  { colorName: "Coffee Brown", colorHex: "#6F4E37" },
+  { colorName: "Espresso Black", colorHex: "#1F1814" },
+  { colorName: "Soft Beige", colorHex: "#EAE0D5" },
+  { colorName: "Saddle Tan", colorHex: "#8C6D53" },
+  { colorName: "Warm Stone", colorHex: "#C4B7A6" },
+];
+
+type ImageSlotKey = "speaker" | "side" | "top";
+
+interface ColorwayDraft {
+  id: string;
+  colorName: string;
+  colorHex: string;
+  sizeStocks: Record<string, string>;
+}
+
+function makeColorwayDraft(
+  index: number,
+  overrides?: Partial<Omit<ColorwayDraft, "id">>
+): ColorwayDraft {
+  const preset = COLORWAY_PRESETS[index % COLORWAY_PRESETS.length];
+  return {
+    id: `cw-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+    colorName: overrides?.colorName ?? preset.colorName,
+    colorHex: overrides?.colorHex ?? preset.colorHex,
+    sizeStocks:
+      overrides?.sizeStocks ??
+      Object.fromEntries(DEFAULT_SIZES.map((s) => [s, "5"])),
+  };
+}
+
+const ALLOWED_IMAGE_URL_ERROR =
+  "Only Cloudinary image URLs (https://res.cloudinary.com/...) or built-in /images/... paths are allowed.";
+const MAX_AUTO_CODE_NUMBER = 999_999;
+
+const LOCAL_IMAGE_PATH_RE = /^\/images\/[a-zA-Z0-9/_-]+\.(?:jpe?g|png|webp)$/i;
+const CLOUDINARY_UPLOAD_PATH_RE = /^\/[^/]+\/image\/upload\/.+$/;
+const DISALLOWED_CLOUDINARY_EXT_RE = /\.(?:svg|html?)$/i;
+
+function isAllowedPreviewImageSrc(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (LOCAL_IMAGE_PATH_RE.test(trimmed)) {
+    return !trimmed.includes("//") && !trimmed.includes("..");
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.hostname !== "res.cloudinary.com" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.port !== ""
+    ) {
+      return false;
+    }
+    const pathname = parsed.pathname;
+    if (
+      !CLOUDINARY_UPLOAD_PATH_RE.test(pathname) ||
+      pathname.includes("..") ||
+      /%2e/i.test(pathname) ||
+      DISALLOWED_CLOUDINARY_EXT_RE.test(pathname)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function computeNextProductCode(
+  products: SerializedProduct[],
+  source: "mongodb" | "fallback"
+): string {
+  if (source !== "mongodb") {
+    return "SLD-001";
+  }
+  let maxNumber = 0;
+  for (const item of products) {
+    const match = /^SLD-(\d+)$/i.exec((item.productCode || "").trim());
+    if (match) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (
+        !Number.isNaN(parsed) &&
+        parsed <= MAX_AUTO_CODE_NUMBER &&
+        parsed > maxNumber
+      ) {
+        maxNumber = parsed;
+      }
+    }
+  }
+  return `SLD-${String(maxNumber + 1).padStart(3, "0")}`;
+}
+
+export default function AdminProductsPage() {
+  const [products, setProducts] = useState<SerializedProduct[]>([]);
+  const [catalogSource, setCatalogSource] = useState<"mongodb" | "fallback">(
+    "mongodb"
+  );
+  const [loading, setLoading] = useState(true);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingSlug, setEditingSlug] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const [publishedNotice, setPublishedNotice] = useState<{
+    productCode: string;
+    name: string;
+    slug: string;
+    action: "published" | "updated";
+  } | null>(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [uploadingSlot, setUploadingSlot] = useState<ImageSlotKey | null>(null);
+  const [confirmDeleteSlug, setConfirmDeleteSlug] = useState<string | null>(
+    null
+  );
+  const [deletingSlug, setDeletingSlug] = useState<string | null>(null);
+
+  // Form State (numeric drafts stored as strings to avoid empty-to-0 snapping)
+  const [productCode, setProductCode] = useState("");
+  const [name, setName] = useState("");
+  const [collectionName, setCollectionName] = useState("Atelier Core");
+  const [category, setCategory] = useState<"Men" | "Women" | "Unisex">("Unisex");
+  const [style, setStyle] = useState("Leather Slipper");
+  const [priceGHSDraft, setPriceGHSDraft] = useState("680");
+  const [description, setDescription] = useState("");
+  const [speakerImg, setSpeakerImg] = useState(DEFAULT_SPEAKER_IMG);
+  const [sideImg, setSideImg] = useState(DEFAULT_SIDE_IMG);
+  const [topImg, setTopImg] = useState(DEFAULT_TOP_IMG);
+  const [colorways, setColorways] = useState<ColorwayDraft[]>(() => [
+    makeColorwayDraft(0),
+  ]);
+  const [isNewArrival, setIsNewArrival] = useState(true);
+  const [isBestSeller, setIsBestSeller] = useState(false);
+  const [isFeatured, setIsFeatured] = useState(true);
+
+  const loadProducts = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/products");
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Unable to load catalog products.");
+      } else {
+        setProducts(data.products || []);
+        setCatalogSource(data.source === "fallback" ? "fallback" : "mongodb");
+      }
+    } catch {
+      setError("Network error while loading products.");
+    } finally {
+      if (!options?.silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
+
+  function resetForm(closeForm = false) {
+    setEditingSlug(null);
+    setProductCode("");
+    setName("");
+    setCollectionName("Atelier Core");
+    setCategory("Unisex");
+    setStyle("Leather Slipper");
+    setPriceGHSDraft("680");
+    setDescription("");
+    setSpeakerImg(DEFAULT_SPEAKER_IMG);
+    setSideImg(DEFAULT_SIDE_IMG);
+    setTopImg(DEFAULT_TOP_IMG);
+    setColorways([makeColorwayDraft(0)]);
+    setIsNewArrival(true);
+    setIsBestSeller(false);
+    setIsFeatured(true);
+    if (closeForm) setFormOpen(false);
+  }
+
+  function openNewSlipperForm() {
+    if (formOpen && !editingSlug) {
+      setFormOpen(false);
+      return;
+    }
+    resetForm(false);
+    setError("");
+    setMessage("");
+    setFormOpen(true);
+  }
+
+  function populateEdit(p: SerializedProduct) {
+    if (catalogSource !== "mongodb") return;
+    setEditingSlug(p.slug);
+    setProductCode(p.productCode);
+    setName(p.name);
+    setCollectionName(p.collectionName);
+    setCategory(p.category);
+    setStyle(p.style);
+    setPriceGHSDraft(String(p.priceGHS));
+    setDescription(p.description);
+    setSpeakerImg(p.images.speaker);
+    setSideImg(p.images.side);
+    setTopImg(p.images.top);
+
+    const mappedColorways: ColorwayDraft[] =
+      p.variants.length > 0
+        ? p.variants.map((v, idx) => {
+            const stockMap: Record<string, string> = {};
+            for (const sz of DEFAULT_SIZES) {
+              stockMap[sz] = "0";
+            }
+            for (const s of v.sizes) {
+              stockMap[s.size] = String(Math.max(0, s.stock));
+            }
+            return makeColorwayDraft(idx, {
+              colorName: v.colorName,
+              colorHex: v.colorHex,
+              sizeStocks: stockMap,
+            });
+          })
+        : [makeColorwayDraft(0)];
+
+    setColorways(mappedColorways);
+    setIsNewArrival(p.flags.isNewArrival);
+    setIsBestSeller(p.flags.isBestSeller);
+    setIsFeatured(p.flags.isFeatured);
+    setError("");
+    setMessage("");
+    setPublishedNotice(null);
+    setConfirmDeleteSlug(null);
+    setFormOpen(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function addColorway() {
+    setColorways((prev) => [...prev, makeColorwayDraft(prev.length)]);
+  }
+
+  function removeColorway(id: string) {
+    setColorways((prev) =>
+      prev.length <= 1 ? prev : prev.filter((c) => c.id !== id)
+    );
+  }
+
+  function updateColorwayField(
+    id: string,
+    field: "colorName" | "colorHex",
+    value: string
+  ) {
+    setColorways((prev) =>
+      prev.map((cw) => (cw.id === id ? { ...cw, [field]: value } : cw))
+    );
+  }
+
+  function updateColorwaySizeStockDraft(
+    id: string,
+    size: string,
+    rawValue: string
+  ) {
+    if (rawValue !== "" && !/^\d*$/.test(rawValue)) return;
+    setColorways((prev) =>
+      prev.map((cw) =>
+        cw.id === id
+          ? {
+              ...cw,
+              sizeStocks: {
+                ...cw.sizeStocks,
+                [size]: rawValue,
+              },
+            }
+          : cw
+      )
+    );
+  }
+
+  function normalizeColorwaySizeStock(id: string, size: string) {
+    setColorways((prev) =>
+      prev.map((cw) => {
+        if (cw.id !== id) return cw;
+        const parsed = Number.parseInt(cw.sizeStocks[size] || "", 10);
+        const safe = Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
+        return {
+          ...cw,
+          sizeStocks: {
+            ...cw.sizeStocks,
+            [size]: String(safe),
+          },
+        };
+      })
+    );
+  }
+
+  async function handleUpload(
+    slotKey: ImageSlotKey,
+    file: File,
+    setter: React.Dispatch<React.SetStateAction<string>>
+  ) {
+    if (uploadingSlot) return;
+    setError("");
+    setUploadingSlot(slotKey);
+    setMessage("Uploading portrait image via Cloudinary...");
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: formData });
+      const data = await res.json();
+      if (!res.ok) {
+        setMessage("");
+        setError(data.error || "Upload failed.");
+        return;
+      }
+      setter(data.url);
+      setMessage("Portrait image uploaded.");
+    } catch {
+      setMessage("");
+      setError("Network error while uploading image.");
+    } finally {
+      setUploadingSlot(null);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving || uploadingSlot) return;
+
+    const parsedPrice = Number.parseFloat(priceGHSDraft);
+    if (Number.isNaN(parsedPrice) || parsedPrice < 50) {
+      setError("Enter a valid slipper price of at least GHS 50.");
+      return;
+    }
+
+    if (editingSlug) {
+      const trimmedCode = productCode.trim();
+      if (!/^[A-Z0-9-]{2,32}$/i.test(trimmedCode)) {
+        setError(
+          "Product code must be 2-32 characters using letters, numbers, and hyphens only."
+        );
+        return;
+      }
+    }
+
+    const imageEntries: { label: string; value: string }[] = [
+      { label: "Front view", value: speakerImg.trim() },
+      { label: "Side view", value: sideImg.trim() },
+      { label: "Top view", value: topImg.trim() },
+    ];
+    for (const img of imageEntries) {
+      if (!isAllowedPreviewImageSrc(img.value)) {
+        setError(`${img.label}: ${ALLOWED_IMAGE_URL_ERROR}`);
+        return;
+      }
+    }
+
+    const cleanedVariants = colorways
+      .map((cw) => ({
+        colorName: cw.colorName.trim(),
+        colorHex: cw.colorHex.trim() || "#6F4E37",
+        sizes: Object.entries(cw.sizeStocks)
+          .map(([size, stockStr]) => {
+            const parsedStock = Number.parseInt(stockStr, 10);
+            return {
+              size: size.trim(),
+              stock: Number.isNaN(parsedStock) ? 0 : Math.max(0, parsedStock),
+            };
+          })
+          .filter((s) => s.size.length > 0),
+      }))
+      .filter((v) => v.colorName.length > 0);
+
+    if (cleanedVariants.length === 0) {
+      setError("Please add at least one colorway with a color name.");
+      return;
+    }
+
+    const seenColors = new Set<string>();
+    for (const variant of cleanedVariants) {
+      const colorKey = variant.colorName.toLowerCase();
+      if (seenColors.has(colorKey)) {
+        setError(
+          `Duplicate colorway "${variant.colorName}" is not allowed. Use a unique name for each colorway.`
+        );
+        return;
+      }
+      seenColors.add(colorKey);
+
+      if (variant.sizes.length === 0) {
+        setError(
+          `Colorway "${variant.colorName}" must include at least one EU size.`
+        );
+        return;
+      }
+
+      const seenSizes = new Set<string>();
+      for (const s of variant.sizes) {
+        const sizeKey = s.size.toLowerCase();
+        if (seenSizes.has(sizeKey)) {
+          setError(
+            `Colorway "${variant.colorName}" contains duplicate size "EU ${s.size}".`
+          );
+          return;
+        }
+        seenSizes.add(sizeKey);
+      }
+    }
+
+    setSaving(true);
+    setMessage("");
+    setError("");
+    setPublishedNotice(null);
+
+    const nextAutoCode = computeNextProductCode(products, catalogSource);
+    const payload = {
+      ...(editingSlug && productCode.trim()
+        ? { productCode: productCode.toUpperCase().trim() }
+        : {}),
+      name: name.trim(),
+      collectionName: collectionName.trim(),
+      category,
+      style: style.trim(),
+      priceGHS: Math.max(50, Math.round(parsedPrice)),
+      description: description.trim(),
+      images: {
+        speaker: speakerImg.trim(),
+        side: sideImg.trim(),
+        top: topImg.trim(),
+      },
+      variants: cleanedVariants,
+      flags: { isNewArrival, isBestSeller, isFeatured },
+    };
+
+    try {
+      const wasEditing = Boolean(editingSlug);
+      const res = await fetch(
+        editingSlug ? `/api/products/${editingSlug}` : "/api/products",
+        {
+          method: editingSlug ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not save slipper.");
+      } else {
+        const savedSlug = data.product?.slug || editingSlug || "";
+        const savedName = data.product?.name || payload.name;
+        const savedCode =
+          data.product?.productCode || payload.productCode || nextAutoCode;
+        setPublishedNotice({
+          productCode: savedCode,
+          name: savedName,
+          slug: savedSlug,
+          action: wasEditing ? "updated" : "published",
+        });
+        setMessage(
+          wasEditing
+            ? "Slipper updated on the live storefront."
+            : "Slipper published to the live storefront."
+        );
+        resetForm(true);
+        await loadProducts({ silent: true });
+      }
+    } catch {
+      setError("Network error while saving slipper.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleConfirmDelete(slug: string, slipperName: string) {
+    if (catalogSource !== "mongodb" || deletingSlug) return;
+    setDeletingSlug(slug);
+    setError("");
+    setMessage("");
+    setPublishedNotice(null);
+    try {
+      const res = await fetch(`/api/products/${slug}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || "Could not delete product.");
+      } else {
+        if (editingSlug === slug) {
+          resetForm(true);
+        }
+        setConfirmDeleteSlug(null);
+        setMessage(
+          `${slipperName} removed from catalog and live storefront.`
+        );
+        await loadProducts({ silent: true });
+      }
+    } catch {
+      setError("Network error while deleting product.");
+    } finally {
+      setDeletingSlug(null);
+    }
+  }
+
+  const imageSlots: {
+    key: ImageSlotKey;
+    label: string;
+    value: string;
+    setter: React.Dispatch<React.SetStateAction<string>>;
+  }[] = [
+    {
+      key: "speaker",
+      label: "Front view (3:4)",
+      value: speakerImg,
+      setter: setSpeakerImg,
+    },
+    {
+      key: "side",
+      label: "Side view (3:4)",
+      value: sideImg,
+      setter: setSideImg,
+    },
+    {
+      key: "top",
+      label: "Top view (3:4)",
+      value: topImg,
+      setter: setTopImg,
+    },
+  ];
+
+  return (
+    <div className="space-y-6 sm:space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-hairline pb-4 sm:pb-5">
+        <div>
+          <p className="text-xs text-ink-muted">Catalog operations</p>
+          <h1 className="mt-1 font-serif text-2xl font-normal text-espresso sm:text-3xl">
+            Products manager
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {formOpen && editingSlug && (
+            <button
+              type="button"
+              onClick={() => resetForm(true)}
+              className={`h-10 rounded-[4px] border border-hairline bg-studio px-4 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 ${FOCUS_RING}`}
+            >
+              Cancel edit
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openNewSlipperForm}
+            className={`inline-flex h-10 items-center gap-1.5 rounded-[4px] px-4 text-xs font-medium transition-colors duration-150 ${FOCUS_RING} ${
+              formOpen && !editingSlug
+                ? "border border-hairline bg-studio text-espresso hover:border-espresso"
+                : "bg-espresso text-alabaster hover:bg-coffee"
+            }`}
+          >
+            {formOpen && !editingSlug ? (
+              <>
+                <X size={16} strokeWidth={1.5} />
+                <span>Close form</span>
+              </>
+            ) : (
+              <>
+                <Plus size={16} strokeWidth={1.5} />
+                <span>Add new slipper</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Sample Fallback Preview Notice */}
+      {!loading && catalogSource !== "mongodb" && (
+        <div
+          role="status"
+          className="rounded-[6px] border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+        >
+          <p className="font-medium">
+            Showing sample preview catalog (no live MongoDB products yet)
+          </p>
+          <p className="mt-0.5 text-amber-800">
+            These preview slippers cannot be edited or deleted. Select &quot;Add
+            new slipper&quot; to publish your first live product starting at{" "}
+            <span className="font-medium uppercase tabular-nums">SLD-001</span>.
+          </p>
+        </div>
+      )}
+
+      {/* Instant Storefront Publish Confirmation */}
+      {publishedNotice && (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-[6px] border border-coffee/40 bg-beige/50 px-4 py-3.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5 text-espresso">
+            <CheckCircle2
+              size={16}
+              strokeWidth={1.5}
+              className="mt-0.5 shrink-0 text-coffee"
+            />
+            <div>
+              <p className="font-medium">
+                <span className="uppercase tabular-nums">
+                  {publishedNotice.productCode}
+                </span>{" "}
+                · {publishedNotice.name}{" "}
+                {publishedNotice.action === "published"
+                  ? "is now live on the storefront"
+                  : "has been updated on the live storefront"}
+              </p>
+              <p className="mt-0.5 text-ink-secondary">
+                Storefront collections and product pages were revalidated
+                immediately.
+              </p>
+            </div>
+          </div>
+          {publishedNotice.slug && (
+            <Link
+              href={`/product/${publishedNotice.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[4px] bg-espresso px-3.5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 ${FOCUS_RING}`}
+            >
+              <span>View live</span>
+              <ExternalLink size={16} strokeWidth={1.5} />
+            </Link>
+          )}
+        </div>
+      )}
+
+      {!formOpen && message && !publishedNotice && (
+        <p role="status" className="text-xs text-coffee">
+          {message}
+        </p>
+      )}
+
+      {!formOpen && error && (
+        <div
+          role="alert"
+          className="rounded-[4px] border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800"
+        >
+          {error}
+        </div>
+      )}
+
+      {/* Collapsible Add / Edit Slipper Form */}
+      {formOpen && (
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-5 rounded-[6px] border border-hairline bg-studio p-4 sm:space-y-6 sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
+            <h2 className="text-sm font-medium text-espresso">
+              {editingSlug
+                ? `Editing ${productCode.toUpperCase()}`
+                : "Add new slipper model"}
+            </h2>
+            {message && (
+              <span role="status" className="text-xs text-coffee">
+                {message}
+              </span>
+            )}
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-[4px] border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs text-red-800"
+            >
+              {error}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="product-code"
+                  className="block text-xs text-ink-muted"
+                >
+                  Product code
+                </label>
+                {!editingSlug && (
+                  <span className="text-[11px] text-coffee">
+                    Auto-generated
+                  </span>
+                )}
+              </div>
+              {editingSlug ? (
+                <input
+                  id="product-code"
+                  type="text"
+                  required
+                  value={productCode}
+                  onChange={(e) => setProductCode(e.target.value)}
+                  placeholder="SLD-007"
+                  className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm uppercase tabular-nums text-espresso focus:border-espresso ${FOCUS_RING}`}
+                />
+              ) : (
+                <input
+                  id="product-code"
+                  type="text"
+                  readOnly
+                  aria-describedby="product-code-auto-hint"
+                  value={computeNextProductCode(products, catalogSource)}
+                  className={`h-10 w-full cursor-default rounded-[4px] border border-hairline bg-beige/40 px-3 text-sm uppercase tabular-nums text-ink-secondary ${FOCUS_RING}`}
+                />
+              )}
+              {!editingSlug && (
+                <p
+                  id="product-code-auto-hint"
+                  className="mt-1 text-[11px] text-ink-muted"
+                >
+                  Assigned sequentially on save.
+                </p>
+              )}
+            </div>
+            <div className="lg:col-span-2">
+              <label
+                htmlFor="product-name"
+                className="mb-1 block text-xs text-ink-muted"
+              >
+                Slipper name
+              </label>
+              <input
+                id="product-name"
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Labadi Suede Slipper"
+                className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso ${FOCUS_RING}`}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="product-collection"
+                className="mb-1 block text-xs text-ink-muted"
+              >
+                Collection
+              </label>
+              <input
+                id="product-collection"
+                type="text"
+                required
+                value={collectionName}
+                onChange={(e) => setCollectionName(e.target.value)}
+                className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso ${FOCUS_RING}`}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="product-category"
+                className="mb-1 block text-xs text-ink-muted"
+              >
+                Category
+              </label>
+              <select
+                id="product-category"
+                value={category}
+                onChange={(e) =>
+                  setCategory(e.target.value as "Men" | "Women" | "Unisex")
+                }
+                className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso ${FOCUS_RING}`}
+              >
+                <option value="Unisex">Unisex</option>
+                <option value="Women">Women</option>
+                <option value="Men">Men</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="product-price"
+                className="mb-1 block text-xs text-ink-muted"
+              >
+                Price (GHS)
+              </label>
+              <input
+                id="product-price"
+                type="number"
+                inputMode="numeric"
+                required
+                min={50}
+                value={priceGHSDraft}
+                onChange={(e) => setPriceGHSDraft(e.target.value)}
+                onBlur={() => {
+                  const parsed = Number.parseFloat(priceGHSDraft);
+                  if (!Number.isNaN(parsed)) {
+                    setPriceGHSDraft(String(Math.max(50, Math.round(parsed))));
+                  }
+                }}
+                className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm tabular-nums text-espresso focus:border-espresso ${FOCUS_RING}`}
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label
+                htmlFor="product-style"
+                className="mb-1 block text-xs text-ink-muted"
+              >
+                Style
+              </label>
+              <input
+                id="product-style"
+                type="text"
+                required
+                value={style}
+                onChange={(e) => setStyle(e.target.value)}
+                placeholder="Leather Slipper, Platform Slide..."
+                className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso ${FOCUS_RING}`}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="product-description"
+              className="mb-1 block text-xs text-ink-muted"
+            >
+              Description
+            </label>
+            <textarea
+              id="product-description"
+              required
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className={`w-full rounded-[4px] border border-hairline bg-alabaster p-3 text-sm text-espresso focus:border-espresso ${FOCUS_RING}`}
+            />
+          </div>
+
+          {/* 3:4 Portrait Image Inputs + Preview + Cloudinary Upload */}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+            {imageSlots.map((slot) => {
+              const inputId = `product-img-${slot.key}`;
+              const isUploading = uploadingSlot === slot.key;
+              const canPreview = isAllowedPreviewImageSrc(slot.value);
+              return (
+                <div
+                  key={slot.key}
+                  className="flex min-w-0 items-start gap-3 rounded-[4px] border border-hairline bg-alabaster/50 p-3"
+                >
+                  <div className="relative aspect-[3/4] w-14 shrink-0 overflow-hidden rounded-[2px] border border-hairline bg-studio">
+                    {canPreview ? (
+                      <Image
+                        src={slot.value.trim()}
+                        alt={`${name || "Slipper"} ${slot.label.toLowerCase()}`}
+                        fill
+                        sizes="56px"
+                        className="object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center px-1 text-center text-[11px] text-ink-muted">
+                        3:4
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <label
+                      htmlFor={inputId}
+                      className="block text-xs font-medium text-ink-muted"
+                    >
+                      {slot.label}
+                    </label>
+                    <input
+                      id={inputId}
+                      type="text"
+                      required
+                      value={slot.value}
+                      onChange={(e) => slot.setter(e.target.value)}
+                      placeholder="https://res.cloudinary.com/... or /images/..."
+                      className={`h-10 w-full min-w-0 rounded-[4px] border bg-studio px-2.5 text-xs text-espresso focus:border-espresso ${FOCUS_RING} ${
+                        slot.value.trim() && !canPreview
+                          ? "border-red-400"
+                          : "border-hairline"
+                      }`}
+                    />
+                    {slot.value.trim() && !canPreview && (
+                      <p className="text-[11px] text-red-700">
+                        Use a Cloudinary URL (https://res.cloudinary.com/...) or
+                        a built-in /images/... path.
+                      </p>
+                    )}
+                    <label
+                      className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-coffee transition-colors duration-150 focus-within:ring-2 focus-within:ring-coffee/40 ${
+                        uploadingSlot
+                          ? "cursor-not-allowed opacity-60"
+                          : "cursor-pointer hover:border-coffee"
+                      }`}
+                    >
+                      {isUploading ? (
+                        <Loader2
+                          size={16}
+                          strokeWidth={1.5}
+                          className="shrink-0 animate-spin"
+                        />
+                      ) : (
+                        <Upload
+                          size={16}
+                          strokeWidth={1.5}
+                          className="shrink-0"
+                        />
+                      )}
+                      <span className="truncate">
+                        {isUploading ? "Uploading..." : "Upload via Cloudinary"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={Boolean(uploadingSlot)}
+                        className="sr-only"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleUpload(slot.key, f, slot.setter);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Multi-Colorway & EU Size Stock Matrix */}
+          <div className="space-y-4 border-t border-hairline pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-medium text-espresso tabular-nums">
+                  Colorways &amp; EU size stock ({colorways.length})
+                </p>
+                <p className="text-[11px] text-ink-muted">
+                  Configure each colorway and its live stock count per EU size
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={addColorway}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-espresso bg-studio px-3 text-xs font-medium text-espresso hover:bg-espresso hover:text-alabaster transition-colors duration-150 ${FOCUS_RING}`}
+              >
+                <Plus size={16} strokeWidth={1.5} />
+                <span>Add colorway</span>
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {colorways.map((cw, idx) => (
+                <div
+                  key={cw.id}
+                  className="space-y-4 rounded-[4px] border border-hairline bg-alabaster/50 p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        style={{ backgroundColor: cw.colorHex || "#6F4E37" }}
+                        className="h-3.5 w-3.5 shrink-0 border border-hairline"
+                      />
+                      <span className="text-xs font-medium text-espresso tabular-nums">
+                        Colorway {idx + 1}
+                      </span>
+                    </div>
+                    {colorways.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeColorway(cw.id)}
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-2.5 text-[11px] font-medium text-ink-muted hover:border-red-300 hover:text-red-700 transition-colors duration-150 ${FOCUS_RING}`}
+                      >
+                        <Trash2 size={16} strokeWidth={1.5} />
+                        <span>Remove colorway</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor={`cw-name-${cw.id}`}
+                        className="mb-1 block text-xs text-ink-muted"
+                      >
+                        Color name
+                      </label>
+                      <input
+                        id={`cw-name-${cw.id}`}
+                        type="text"
+                        required
+                        value={cw.colorName}
+                        onChange={(e) =>
+                          updateColorwayField(
+                            cw.id,
+                            "colorName",
+                            e.target.value
+                          )
+                        }
+                        placeholder="Coffee Brown, Espresso Black..."
+                        className={`h-10 w-full rounded-[4px] border border-hairline bg-studio px-3 text-sm text-espresso focus:border-espresso ${FOCUS_RING}`}
+                      />
+                    </div>
+
+                    <div className="min-w-0">
+                      <label
+                        htmlFor={`cw-hex-${cw.id}`}
+                        className="mb-1 block text-xs text-ink-muted"
+                      >
+                        Color hex
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          aria-label={`Pick color for colorway ${idx + 1}`}
+                          value={
+                            /^#[0-9A-Fa-f]{6}$/.test(cw.colorHex)
+                              ? cw.colorHex
+                              : "#6F4E37"
+                          }
+                          onChange={(e) =>
+                            updateColorwayField(
+                              cw.id,
+                              "colorHex",
+                              e.target.value
+                            )
+                          }
+                          className={`h-10 w-12 shrink-0 cursor-pointer rounded-[4px] border border-hairline bg-studio p-1 ${FOCUS_RING}`}
+                        />
+                        <input
+                          id={`cw-hex-${cw.id}`}
+                          type="text"
+                          value={cw.colorHex}
+                          onChange={(e) =>
+                            updateColorwayField(
+                              cw.id,
+                              "colorHex",
+                              e.target.value
+                            )
+                          }
+                          className={`h-10 min-w-0 flex-1 rounded-[4px] border border-hairline bg-studio px-3 text-sm tabular-nums text-espresso focus:border-espresso ${FOCUS_RING}`}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-2 text-[11px] text-ink-muted">
+                      Stock per EU size
+                    </p>
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-7">
+                      {Object.entries(cw.sizeStocks).map(([sz, countDraft]) => {
+                        const sizeInputId = `cw-${cw.id}-eu-${sz}`;
+                        return (
+                          <div
+                            key={sz}
+                            className="rounded-[4px] border border-hairline bg-studio p-2.5 transition-colors duration-150 focus-within:border-espresso focus-within:ring-2 focus-within:ring-coffee/30"
+                          >
+                            <label
+                              htmlFor={sizeInputId}
+                              className="block text-[11px] text-ink-muted tabular-nums"
+                            >
+                              EU {sz}
+                            </label>
+                            <input
+                              id={sizeInputId}
+                              type="text"
+                              inputMode="numeric"
+                              value={countDraft}
+                              onChange={(e) =>
+                                updateColorwaySizeStockDraft(
+                                  cw.id,
+                                  sz,
+                                  e.target.value
+                                )
+                              }
+                              onBlur={() =>
+                                normalizeColorwaySizeStock(cw.id, sz)
+                              }
+                              className="mt-1 w-full bg-transparent text-sm font-medium text-espresso tabular-nums focus:outline-none"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+            <label
+              htmlFor="flag-new-arrival"
+              className="inline-flex min-h-[36px] cursor-pointer items-center gap-2"
+            >
+              <input
+                id="flag-new-arrival"
+                type="checkbox"
+                checked={isNewArrival}
+                onChange={(e) => setIsNewArrival(e.target.checked)}
+                className={`h-4 w-4 accent-coffee ${FOCUS_RING}`}
+              />
+              <span>New arrival</span>
+            </label>
+            <label
+              htmlFor="flag-best-seller"
+              className="inline-flex min-h-[36px] cursor-pointer items-center gap-2"
+            >
+              <input
+                id="flag-best-seller"
+                type="checkbox"
+                checked={isBestSeller}
+                onChange={(e) => setIsBestSeller(e.target.checked)}
+                className={`h-4 w-4 accent-coffee ${FOCUS_RING}`}
+              />
+              <span>Best seller</span>
+            </label>
+            <label
+              htmlFor="flag-featured"
+              className="inline-flex min-h-[36px] cursor-pointer items-center gap-2"
+            >
+              <input
+                id="flag-featured"
+                type="checkbox"
+                checked={isFeatured}
+                onChange={(e) => setIsFeatured(e.target.checked)}
+                className={`h-4 w-4 accent-coffee ${FOCUS_RING}`}
+              />
+              <span>Featured</span>
+            </label>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <button
+              type="submit"
+              disabled={saving || Boolean(uploadingSlot)}
+              className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-[4px] bg-espresso px-5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 sm:h-10 sm:w-auto ${FOCUS_RING}`}
+            >
+              <Plus size={16} strokeWidth={1.5} />
+              <span>
+                {saving
+                  ? "Saving..."
+                  : editingSlug
+                    ? "Update slipper"
+                    : "Publish slipper to storefront"}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => resetForm(true)}
+              className={`inline-flex h-11 w-full items-center justify-center rounded-[4px] border border-hairline bg-studio px-4 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 sm:h-10 sm:w-auto ${FOCUS_RING}`}
+            >
+              {editingSlug ? "Cancel edit" : "Cancel"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Catalog Table */}
+      <div className="min-w-0 rounded-[6px] border border-hairline bg-studio p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-4">
+          <h2 className="text-sm font-medium text-espresso tabular-nums">
+            Active slipper catalog ({products.length})
+          </h2>
+        </div>
+
+        {loading ? (
+          <p role="status" className="py-6 text-xs text-ink-muted">
+            Loading products...
+          </p>
+        ) : products.length === 0 ? (
+          <p className="py-6 text-xs text-ink-muted">
+            No slipper models in catalog yet. Select &quot;Add new slipper&quot;
+            to publish the first model.
+          </p>
+        ) : (
+          <div className="-mx-4 mt-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+            <table className="w-full min-w-[600px] text-left text-xs tabular-nums">
+              <thead>
+                <tr className="border-b border-hairline text-ink-muted">
+                  <th className="whitespace-nowrap py-2.5 pr-3 font-medium">
+                    Model
+                  </th>
+                  <th className="whitespace-nowrap py-2.5 pr-3 font-medium">
+                    Code
+                  </th>
+                  <th className="whitespace-nowrap py-2.5 pr-3 font-medium">
+                    Category
+                  </th>
+                  <th className="whitespace-nowrap py-2.5 pr-3 text-right font-medium">
+                    Price
+                  </th>
+                  <th className="whitespace-nowrap py-2.5 pr-3 text-right font-medium">
+                    Stock
+                  </th>
+                  <th className="whitespace-nowrap py-2.5 text-right font-medium">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline">
+                {products.map((p) => {
+                  const totalStock = p.variants.reduce(
+                    (s, v) => s + v.sizes.reduce((ss, sz) => ss + sz.stock, 0),
+                    0
+                  );
+                  const isConfirmingDelete =
+                    catalogSource === "mongodb" && confirmDeleteSlug === p.slug;
+                  const isDeleting = deletingSlug === p.slug;
+                  const isFallbackItem = catalogSource !== "mongodb";
+                  const safeSpeakerSrc = isAllowedPreviewImageSrc(
+                    p.images.speaker
+                  )
+                    ? p.images.speaker.trim()
+                    : DEFAULT_SPEAKER_IMG;
+                  return (
+                    <tr key={p._id || p.productCode} className="hover:bg-alabaster">
+                      <td className="py-3 pr-3">
+                        <div className="flex items-center gap-3">
+                          <div className="relative h-12 w-9 shrink-0 border border-hairline bg-studio">
+                            <Image
+                              src={safeSpeakerSrc}
+                              alt={p.name}
+                              fill
+                              sizes="36px"
+                              className="object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-espresso">
+                              {p.name}
+                            </p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                              <span>{p.collectionName}</span>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1">
+                                {p.variants.map((v, vIdx) => (
+                                  <span
+                                    key={`${v.colorName}-${vIdx}`}
+                                    title={v.colorName}
+                                    style={{ backgroundColor: v.colorHex }}
+                                    className="inline-block h-2.5 w-2.5 border border-hairline"
+                                  />
+                                ))}
+                                <span>
+                                  {p.variants.length}{" "}
+                                  {p.variants.length === 1
+                                    ? "colorway"
+                                    : "colorways"}
+                                </span>
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap py-3 pr-3 font-medium uppercase text-ink-secondary">
+                        {p.productCode}
+                      </td>
+                      <td className="whitespace-nowrap py-3 pr-3 text-ink-secondary">
+                        {p.category}
+                      </td>
+                      <td className="whitespace-nowrap py-3 pr-3 text-right font-medium text-espresso">
+                        {formatGHS(p.priceGHS)}
+                      </td>
+                      <td className="whitespace-nowrap py-3 pr-3 text-right text-espresso">
+                        {totalStock}
+                      </td>
+                      <td className="whitespace-nowrap py-3 text-right">
+                        {isConfirmingDelete ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className="text-[11px] text-red-800">
+                              Delete {p.productCode}?
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isDeleting}
+                              onClick={() => handleConfirmDelete(p.slug, p.name)}
+                              className={`inline-flex h-8 items-center rounded-[4px] border border-red-300 bg-red-50 px-2.5 text-[11px] font-medium text-red-800 hover:bg-red-100 transition-colors duration-150 disabled:opacity-60 ${FOCUS_RING}`}
+                            >
+                              {isDeleting ? "Deleting..." : "Confirm"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isDeleting}
+                              onClick={() => setConfirmDeleteSlug(null)}
+                              className={`inline-flex h-8 items-center rounded-[4px] border border-hairline bg-studio px-2.5 text-[11px] font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            <Link
+                              href={`/product/${p.slug}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`View ${p.name} live`}
+                              className={`inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-hairline px-2.5 text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                            >
+                              <ExternalLink size={16} strokeWidth={1.5} />
+                              <span className="hidden xl:inline">View live</span>
+                            </Link>
+                            <button
+                              type="button"
+                              disabled={isFallbackItem}
+                              title={
+                                isFallbackItem
+                                  ? "Sample preview items cannot be edited until live products exist in MongoDB."
+                                  : undefined
+                              }
+                              onClick={() => populateEdit(p)}
+                              className={`inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-hairline px-2.5 text-espresso hover:border-espresso transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
+                            >
+                              <Edit3 size={16} strokeWidth={1.5} />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isFallbackItem || Boolean(deletingSlug)}
+                              title={
+                                isFallbackItem
+                                  ? "Sample preview items cannot be deleted."
+                                  : undefined
+                              }
+                              onClick={() => setConfirmDeleteSlug(p.slug)}
+                              aria-label={`Delete ${p.name}`}
+                              className={`inline-flex h-9 w-9 items-center justify-center rounded-[4px] border border-hairline text-ink-muted hover:border-red-300 hover:text-red-700 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
+                            >
+                              <Trash2 size={16} strokeWidth={1.5} />
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

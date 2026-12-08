@@ -1,0 +1,252 @@
+import { NextRequest, NextResponse } from "next/server";
+import crypto from "node:crypto";
+import { connectDB } from "@/lib/db";
+import Order, {
+  ITrackingEntry,
+  TRACKING_STAGES,
+  TrackingStage,
+} from "@/models/Order";
+import {
+  dispatchOrderStageNotifications,
+  isPlaceholderValue,
+} from "@/lib/notifications";
+
+const DHL_EVENT_MAP: Record<string, TrackingStage> = {
+  "pre-transit": "Packed",
+  transit: "In Transit",
+  customs: "Customs Processing",
+  "out-for-delivery": "Out for Delivery",
+  delivered: "Delivered",
+  failure: "Delivery Exception",
+};
+
+function timingSafeMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function sanitizeNote(raw: unknown, fallback: string): string {
+  const cleaned = String(raw || "")
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200);
+  return cleaned || fallback;
+}
+
+function toPlainTrackingEntry(entry: ITrackingEntry): ITrackingEntry {
+  const maybeSubdoc = entry as ITrackingEntry & {
+    toObject?: () => ITrackingEntry;
+  };
+  return typeof maybeSubdoc.toObject === "function"
+    ? maybeSubdoc.toObject()
+    : {
+        stage: entry.stage,
+        note: entry.note,
+        timestamp: entry.timestamp,
+        completed: entry.completed,
+      };
+}
+
+/**
+ * DHL Express webhook handler.
+ * Fails closed (503) if DHL_WEBHOOK_SECRET is not configured.
+ */
+export async function POST(request: NextRequest) {
+  const configuredSecret = (process.env.DHL_WEBHOOK_SECRET || "").trim();
+  if (!configuredSecret || isPlaceholderValue(configuredSecret)) {
+    return NextResponse.json(
+      { error: "DHL webhook is not configured." },
+      { status: 503 }
+    );
+  }
+
+  const headerSecret = request.headers.get("x-dhl-webhook-secret") || "";
+  if (!headerSecret || !timingSafeMatch(headerSecret, configuredSecret)) {
+    return NextResponse.json(
+      { error: "Invalid DHL webhook secret." },
+      { status: 401 }
+    );
+  }
+
+  try {
+    const payload = await request.json();
+    const trackingNumber = String(
+      payload.trackingNumber || payload.id || ""
+    ).trim();
+    const statusCode = String(
+      payload.statusCode || payload.status || ""
+    )
+      .trim()
+      .toLowerCase();
+    const note = sanitizeNote(
+      payload.description || payload.note,
+      "Updated via DHL Express."
+    );
+
+    if (!trackingNumber) {
+      return NextResponse.json(
+        { error: "trackingNumber is required." },
+        { status: 400 }
+      );
+    }
+
+    const mappedStage = DHL_EVENT_MAP[statusCode];
+    if (!mappedStage) {
+      return NextResponse.json({
+        received: true,
+        ignored: true,
+        supportedStatuses: Object.keys(DHL_EVENT_MAP),
+      });
+    }
+
+    await connectDB();
+    const order = await Order.findOne({ trackingNumber, courier: "DHL" });
+    if (!order) {
+      return NextResponse.json(
+        { error: "Matching DHL order not found." },
+        { status: 404 }
+      );
+    }
+
+    if (order.oversoldRefundRequired) {
+      return NextResponse.json(
+        {
+          error:
+            "Cannot update tracking for an oversold order pending refund review.",
+        },
+        { status: 409 }
+      );
+    }
+
+    if (order.payment.status !== "Paid") {
+      return NextResponse.json(
+        { error: "Cannot update tracking for an unpaid order." },
+        { status: 409 }
+      );
+    }
+
+    const isAlreadyDelivered = order.trackingTimeline.some(
+      (entry) => entry.stage === "Delivered" && entry.completed
+    );
+    if (mappedStage === "Delivery Exception" && isAlreadyDelivered) {
+      return NextResponse.json(
+        {
+          error:
+            "Cannot flag a delivery exception on an already delivered order.",
+        },
+        { status: 409 }
+      );
+    }
+
+    const targetIndex = TRACKING_STAGES.indexOf(mappedStage);
+    let currentMaxIndex = -1;
+    let hasActiveException = false;
+    for (const entry of order.trackingTimeline) {
+      if (entry.stage === "Delivery Exception") {
+        hasActiveException = Boolean(entry.completed);
+        continue;
+      }
+      if (entry.completed) {
+        const idx = TRACKING_STAGES.indexOf(entry.stage);
+        if (idx > currentMaxIndex) currentMaxIndex = idx;
+      }
+    }
+
+    const clearsActiveException =
+      hasActiveException &&
+      (mappedStage === "Out for Delivery" || mappedStage === "Delivered");
+
+    if (
+      mappedStage !== "Delivery Exception" &&
+      targetIndex <= currentMaxIndex &&
+      !clearsActiveException
+    ) {
+      return NextResponse.json({
+        updated: false,
+        ignored: true,
+        orderNumber: order.orderNumber,
+        stage: mappedStage,
+      });
+    }
+
+    const now = new Date();
+    order.trackingTimeline = order.trackingTimeline.map((entry) => {
+      const plain = toPlainTrackingEntry(entry);
+      const idx = TRACKING_STAGES.indexOf(plain.stage);
+
+      if (mappedStage === "Delivery Exception") {
+        return plain.stage === "Delivery Exception"
+          ? { ...plain, completed: true, timestamp: now, note }
+          : plain;
+      }
+
+      if (plain.stage === "Delivery Exception") {
+        if (
+          mappedStage === "Out for Delivery" ||
+          mappedStage === "Delivered"
+        ) {
+          return {
+            ...plain,
+            completed: false,
+          };
+        }
+        return plain;
+      }
+
+      if (idx === targetIndex) {
+        return {
+          ...plain,
+          completed: true,
+          timestamp: now,
+          note,
+        };
+      }
+
+      if (idx < targetIndex && !plain.completed) {
+        return {
+          ...plain,
+          completed: true,
+          timestamp: now,
+          note: plain.note || `${plain.stage} confirmed.`,
+        };
+      }
+
+      return plain;
+    });
+
+    await order.save();
+
+    const logs = await dispatchOrderStageNotifications({
+      orderNumber: order.orderNumber,
+      customerName: order.customer.fullName,
+      email: order.customer.email,
+      phone: order.customer.phone,
+      country: order.shippingAddress?.country,
+      stage: mappedStage,
+      courier: "DHL",
+      deliveryMethod: order.deliveryMethod,
+      pickupStore: order.pickupStore,
+      trackingNumber,
+      note,
+    });
+    if (logs.length > 0) {
+      order.notifications.push(...logs);
+      await order.save();
+    }
+
+    return NextResponse.json({
+      updated: true,
+      orderNumber: order.orderNumber,
+      stage: mappedStage,
+    });
+  } catch (error) {
+    console.error("DHL webhook error:", error);
+    return NextResponse.json(
+      { error: "DHL webhook processing failed." },
+      { status: 400 }
+    );
+  }
+}
