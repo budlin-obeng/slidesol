@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { revalidateTag } from "next/cache";
+import { after } from "next/server";
 import mongoose, { Types } from "mongoose";
 import Product, { IProduct } from "@/models/Product";
 import Order, { IOrder, ITrackingEntry, TRACKING_STAGES } from "@/models/Order";
@@ -33,8 +35,58 @@ function toPlainTrackingEntry(entry: ITrackingEntry): ITrackingEntry {
 }
 
 export async function validateAndPriceCart(items: CartValidationItem[]) {
-  // Resolve products and aggregate duplicate (productId, color, size) cart lines first
-  const productCache = new Map<string, IProduct>();
+  // Batch-fetch all requested products in a single query instead of sequential N+1 lookups
+  const uniqueIds = new Set<string>();
+  const uniqueCodes = new Set<string>();
+
+  for (const item of items) {
+    const rawId = String(item.productId || "").trim();
+    const rawCode = String(item.productCode || "").trim().toUpperCase();
+    if (mongoose.Types.ObjectId.isValid(rawId)) {
+      uniqueIds.add(rawId);
+    } else if (rawCode) {
+      uniqueCodes.add(rawCode);
+    } else {
+      throw new CartValidationError("Selected slipper is no longer available.");
+    }
+  }
+
+  const productById = new Map<string, IProduct>();
+  const productByCode = new Map<string, IProduct>();
+
+  const batchQueries: Promise<unknown>[] = [];
+  if (uniqueIds.size > 0) {
+    batchQueries.push(
+      Product.find({ _id: { $in: Array.from(uniqueIds) } })
+        .lean()
+        .then((docs) => {
+          for (const doc of docs as unknown as IProduct[]) {
+            productById.set(String(doc._id), doc);
+            if (doc.productCode) {
+              productByCode.set(doc.productCode.toUpperCase(), doc);
+            }
+          }
+        })
+    );
+  }
+  if (uniqueCodes.size > 0) {
+    batchQueries.push(
+      Product.find({ productCode: { $in: Array.from(uniqueCodes) } })
+        .lean()
+        .then((docs) => {
+          for (const doc of docs as unknown as IProduct[]) {
+            productById.set(String(doc._id), doc);
+            if (doc.productCode) {
+              productByCode.set(doc.productCode.toUpperCase(), doc);
+            }
+          }
+        })
+    );
+  }
+  if (batchQueries.length > 0) {
+    await Promise.all(batchQueries);
+  }
+
   const aggregated = new Map<
     string,
     {
@@ -49,27 +101,15 @@ export async function validateAndPriceCart(items: CartValidationItem[]) {
   for (const item of items) {
     const rawId = String(item.productId || "").trim();
     const rawCode = String(item.productCode || "").trim().toUpperCase();
-    const cacheKey = mongoose.Types.ObjectId.isValid(rawId)
-      ? `id:${rawId}`
+
+    const product = mongoose.Types.ObjectId.isValid(rawId)
+      ? productById.get(rawId) ?? null
       : rawCode
-        ? `code:${rawCode}`
-        : "";
+        ? productByCode.get(rawCode) ?? null
+        : null;
 
-    if (!cacheKey) {
-      throw new CartValidationError("Selected slipper is no longer available.");
-    }
-
-    let product = productCache.get(cacheKey) ?? null;
     if (!product) {
-      if (mongoose.Types.ObjectId.isValid(rawId)) {
-        product = (await Product.findById(rawId).lean()) as IProduct | null;
-      } else if (rawCode) {
-        product = (await Product.findOne({ productCode: rawCode }).lean()) as IProduct | null;
-      }
-      if (!product) {
-        throw new CartValidationError("Selected slipper is no longer available.");
-      }
-      productCache.set(cacheKey, product);
+      throw new CartValidationError("Selected slipper is no longer available.");
     }
 
     const variant = product.variants.find(
@@ -369,13 +409,26 @@ export async function finalizePaidOrder(params: {
   claimed.trackingTimeline = timeline;
   await claimed.save();
 
-  const logs = await dispatchOrderStageNotifications({
+  // Invalidate cached storefront catalog after inventory decrements
+  try {
+    revalidateTag("catalog");
+    for (const item of claimed.items) {
+      if (item.slug) {
+        revalidateTag(`product:${item.slug.trim().toLowerCase()}`);
+      }
+    }
+  } catch {
+    // Safe no-op when invoked outside a Next.js request context
+  }
+
+  const orderId = claimed._id;
+  const notificationPayload = {
     orderNumber: claimed.orderNumber,
     customerName: claimed.customer.fullName,
     email: claimed.customer.email,
     phone: claimed.customer.phone,
     country: claimed.shippingAddress?.country,
-    stage: "Payment Confirmed",
+    stage: "Payment Confirmed" as const,
     courier: claimed.courier,
     deliveryMethod: claimed.deliveryMethod,
     pickupStore: claimed.pickupStore,
@@ -384,11 +437,30 @@ export async function finalizePaidOrder(params: {
       claimed.deliveryMethod === "pickup"
         ? "Your order is being prepared for in-store pickup."
         : "Your order is now queued for quality check and dispatch.",
-  });
+  };
 
-  if (logs.length > 0) {
-    claimed.notifications.push(...logs);
-    await claimed.save();
+  const runNotificationDispatch = async () => {
+    try {
+      const logs = await dispatchOrderStageNotifications(notificationPayload);
+      if (logs.length > 0) {
+        await Order.updateOne(
+          { _id: orderId },
+          { $push: { notifications: { $each: logs } } }
+        );
+      }
+    } catch (notifyError) {
+      console.error(
+        `[SLIDESOL Notification Dispatch Error] order=${notificationPayload.orderNumber}`,
+        notifyError
+      );
+    }
+  };
+
+  try {
+    after(runNotificationDispatch);
+  } catch {
+    // Fallback when invoked outside a Next.js request context (e.g. CLI scripts or tests)
+    await runNotificationDispatch();
   }
 
   return { order: claimed, alreadyProcessed: false, oversold: false };

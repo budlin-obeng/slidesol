@@ -40,6 +40,7 @@ ReviewSchema.index(
     partialFilterExpression: { userId: { $exists: true } },
   }
 );
+ReviewSchema.index({ productCode: 1, createdAt: -1 });
 
 const Review: Model<IReview> =
   mongoose.models.Review || mongoose.model<IReview>("Review", ReviewSchema);

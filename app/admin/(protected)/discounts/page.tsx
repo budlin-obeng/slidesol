@@ -168,7 +168,7 @@ export default function AdminDiscountsPage() {
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="HARMATTAN15"
-              className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm uppercase tabular-nums text-espresso focus:border-espresso ${FOCUS_RING}`}
+              className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm uppercase tabular-nums text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
             />
           </div>
           <div>
@@ -197,7 +197,7 @@ export default function AdminDiscountsPage() {
                   );
                 }
               }}
-              className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm tabular-nums text-espresso focus:border-espresso ${FOCUS_RING}`}
+              className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm tabular-nums text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
             />
           </div>
           <div>
@@ -224,7 +224,7 @@ export default function AdminDiscountsPage() {
                   setUsageLimitDraft(String(Math.max(1, parsed)));
                 }
               }}
-              className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm tabular-nums text-espresso focus:border-espresso ${FOCUS_RING}`}
+              className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm tabular-nums text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
             />
           </div>
           <div>
@@ -240,14 +240,14 @@ export default function AdminDiscountsPage() {
               required
               value={expiresAt}
               onChange={(e) => setExpiresAt(e.target.value)}
-              className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm tabular-nums text-espresso focus:border-espresso ${FOCUS_RING}`}
+              className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm tabular-nums text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
             />
           </div>
         </div>
 
         <label
           htmlFor="discount-birthday"
-          className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 text-xs text-ink-secondary"
+          className="inline-flex min-h-11 cursor-pointer items-center gap-2.5 text-xs text-ink-secondary lg:min-h-9"
         >
           <input
             id="discount-birthday"
@@ -260,7 +260,7 @@ export default function AdminDiscountsPage() {
                 setDiscountPercentDraft("10");
               }
             }}
-            className={`h-4 w-4 accent-coffee ${FOCUS_RING}`}
+            className={`h-4 w-4 shrink-0 accent-coffee ${FOCUS_RING}`}
           />
           <span>Mark as 10% birthday promotion code (signed-in customers)</span>
         </label>
@@ -283,7 +283,7 @@ export default function AdminDiscountsPage() {
           <button
             type="submit"
             disabled={saving}
-            className={`h-11 w-full rounded-[4px] bg-espresso px-5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 sm:h-10 sm:w-auto ${FOCUS_RING}`}
+            className={`h-11 w-full rounded-[4px] bg-espresso px-5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 sm:w-auto lg:h-10 ${FOCUS_RING}`}
           >
             {saving ? "Creating..." : "Create code"}
           </button>
@@ -386,7 +386,7 @@ export default function AdminDiscountsPage() {
                           aria-pressed={item.isActive}
                           disabled={togglingId === item._id}
                           onClick={() => toggleActive(item)}
-                          className={`h-9 rounded-[4px] border px-3 text-xs font-medium transition-colors duration-150 disabled:opacity-50 ${FOCUS_RING} ${
+                          className={`h-11 rounded-[4px] border px-3 text-xs font-medium transition-colors duration-150 disabled:opacity-50 lg:h-9 ${FOCUS_RING} ${
                             item.isActive
                               ? "border-hairline bg-alabaster text-espresso hover:border-espresso"
                               : "border-coffee bg-studio text-coffee hover:bg-beige/50"

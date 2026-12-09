@@ -1,17 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import Product from "@/models/Product";
-import { requireAdminSession } from "@/lib/auth";
-import { getAllProductsSafe } from "@/lib/catalog-service";
+import { getSession, requireAdminSession } from "@/lib/auth";
+import { maskProductStock, serializeProduct } from "@/lib/catalog-service";
 import {
   ALLOWED_IMAGE_URL_ERROR,
   isAllowedProductImageUrl,
 } from "@/lib/image-validation";
 
 const MAX_AUTO_CODE_NUMBER = 999_999_999;
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function strictNumber(schema: z.ZodNumber) {
   return z.preprocess((v) => {
@@ -114,12 +118,12 @@ const createProductSchema = z.object({
 
 export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
-  const q = (sp.get("q") || "").trim().toLowerCase();
+  const q = (sp.get("q") || "").trim();
   const category = (sp.get("category") || "").trim().toLowerCase();
-  const collection = (sp.get("collection") || "").trim().toLowerCase();
-  const style = (sp.get("style") || "").trim().toLowerCase();
-  const size = (sp.get("size") || "").trim().toLowerCase();
-  const color = (sp.get("color") || "").trim().toLowerCase();
+  const collection = (sp.get("collection") || "").trim();
+  const style = (sp.get("style") || "").trim();
+  const size = (sp.get("size") || "").trim();
+  const color = (sp.get("color") || "").trim();
 
   const rawMinPrice = sp.get("minPrice");
   const rawMaxPrice = sp.get("maxPrice");
@@ -133,6 +137,7 @@ export async function GET(request: NextRequest) {
       : 0;
 
   const inStockOnly = sp.get("inStock") === "true";
+  const featuredOnly = sp.get("featured") === "true";
   const newOnly = sp.get("newArrivals") === "true";
   const bestSellersOnly = sp.get("bestSellers") === "true";
   const sort = sp.get("sort") || "newest";
@@ -141,95 +146,140 @@ export async function GET(request: NextRequest) {
   const hasLimit = rawLimit !== null && rawLimit.trim() !== "";
   const parsedLimit = hasLimit ? Number(rawLimit) : NaN;
 
-  const { products, source } = await getAllProductsSafe();
-
   // If maxPrice <= 0 or limit <= 0 was explicitly supplied, return empty cleanly.
   if (
     (hasMaxPrice && Number.isFinite(parsedMaxPrice) && parsedMaxPrice <= 0) ||
     (hasLimit && Number.isFinite(parsedLimit) && parsedLimit <= 0)
   ) {
-    return NextResponse.json({ products: [], source });
+    return NextResponse.json({ products: [] });
   }
 
-  let filtered = products.filter((p) => {
-    if (q) {
-      const colorNames = p.variants.map((v) => v.colorName).join(" ");
-      const hay =
-        `${p.name} ${p.productCode} ${p.collectionName} ${p.style} ${p.category} ${p.description} ${colorNames}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    if (category && category !== "all") {
-      const productCategory = p.category.toLowerCase();
-      if (category === "women" || category === "men") {
-        if (productCategory !== category && productCategory !== "unisex") {
-          return false;
-        }
-      } else if (productCategory !== category) {
-        return false;
-      }
-    }
-    if (collection && p.collectionName.toLowerCase() !== collection) {
-      return false;
-    }
-    if (style && p.style.toLowerCase() !== style) {
-      return false;
-    }
-    if (effectiveMinPrice > 0 && p.priceGHS < effectiveMinPrice) return false;
-    if (
-      hasMaxPrice &&
-      Number.isFinite(parsedMaxPrice) &&
-      p.priceGHS > parsedMaxPrice
-    ) {
-      return false;
-    }
-    if (newOnly && !p.flags.isNewArrival) return false;
-    if (bestSellersOnly && !p.flags.isBestSeller) return false;
+  const andConditions: Record<string, unknown>[] = [];
 
-    if (color || size || inStockOnly) {
-      const hasMatchingVariant = p.variants.some((v) => {
-        if (color && v.colorName.trim().toLowerCase() !== color) {
-          return false;
-        }
-        if (size) {
-          return v.sizes.some(
-            (s) =>
-              s.size.trim().toLowerCase() === size &&
-              (!inStockOnly || s.stock > 0)
-          );
-        }
-        if (inStockOnly) {
-          return v.sizes.some((s) => s.stock > 0);
-        }
-        return true;
+  if (q) {
+    const regex = new RegExp(escapeRegex(q), "i");
+    andConditions.push({
+      $or: [
+        { name: regex },
+        { productCode: regex },
+        { collectionName: regex },
+        { style: regex },
+        { category: regex },
+        { description: regex },
+        { "variants.colorName": regex },
+      ],
+    });
+  }
+
+  if (category && category !== "all") {
+    if (category === "women") {
+      andConditions.push({ category: { $in: ["Women", "Unisex"] } });
+    } else if (category === "men") {
+      andConditions.push({ category: { $in: ["Men", "Unisex"] } });
+    } else if (category === "unisex") {
+      andConditions.push({ category: "Unisex" });
+    } else {
+      andConditions.push({
+        category: new RegExp(`^${escapeRegex(category)}$`, "i"),
       });
-      if (!hasMatchingVariant) return false;
+    }
+  }
+
+  if (collection) {
+    andConditions.push({
+      collectionName: new RegExp(`^${escapeRegex(collection)}$`, "i"),
+    });
+  }
+
+  if (style) {
+    andConditions.push({
+      style: new RegExp(`^${escapeRegex(style)}$`, "i"),
+    });
+  }
+
+  const priceFilter: Record<string, number> = {};
+  if (effectiveMinPrice > 0) {
+    priceFilter.$gte = effectiveMinPrice;
+  }
+  if (hasMaxPrice && Number.isFinite(parsedMaxPrice)) {
+    priceFilter.$lte = parsedMaxPrice;
+  }
+  if (Object.keys(priceFilter).length > 0) {
+    andConditions.push({ priceGHS: priceFilter });
+  }
+
+  if (featuredOnly) {
+    andConditions.push({ "flags.isFeatured": true });
+  }
+  if (newOnly) {
+    andConditions.push({ "flags.isNewArrival": true });
+  }
+  if (bestSellersOnly) {
+    andConditions.push({ "flags.isBestSeller": true });
+  }
+
+  if (color || size || inStockOnly) {
+    const variantMatch: Record<string, unknown> = {};
+    if (color) {
+      variantMatch.colorName = new RegExp(`^${escapeRegex(color)}$`, "i");
+    }
+    if (size || inStockOnly) {
+      const sizeMatch: Record<string, unknown> = {};
+      if (size) {
+        sizeMatch.size = new RegExp(`^${escapeRegex(size)}$`, "i");
+      }
+      if (inStockOnly) {
+        sizeMatch.stock = { $gt: 0 };
+      }
+      variantMatch.sizes = { $elemMatch: sizeMatch };
+    }
+    andConditions.push({ variants: { $elemMatch: variantMatch } });
+  }
+
+  const mongoFilter =
+    andConditions.length > 0 ? { $and: andConditions } : {};
+
+  let mongoSort: Record<string, 1 | -1> = { createdAt: -1 };
+  if (sort === "price_asc") {
+    mongoSort = { priceGHS: 1, createdAt: -1 };
+  } else if (sort === "price_desc") {
+    mongoSort = { priceGHS: -1, createdAt: -1 };
+  } else if (sort === "best_sellers") {
+    mongoSort = { "flags.isBestSeller": -1, createdAt: -1 };
+  } else if (sort === "featured") {
+    mongoSort = { "flags.isFeatured": -1, createdAt: -1 };
+  }
+
+  try {
+    await connectDB();
+
+    const query = Product.find(mongoFilter).sort(mongoSort);
+    if (hasLimit) {
+      const safeLimit = Number.isFinite(parsedLimit)
+        ? Math.min(100, Math.max(0, Math.floor(parsedLimit)))
+        : 100;
+      query.limit(safeLimit);
     }
 
-    return true;
-  });
+    const [docs, session] = await Promise.all([
+      query.lean(),
+      getSession().catch(() => null),
+    ]);
 
-  if (sort === "price_asc") {
-    filtered = [...filtered].sort((a, b) => a.priceGHS - b.priceGHS);
-  } else if (sort === "price_desc") {
-    filtered = [...filtered].sort((a, b) => b.priceGHS - a.priceGHS);
-  } else if (sort === "best_sellers") {
-    filtered = [...filtered].sort(
-      (a, b) => Number(b.flags.isBestSeller) - Number(a.flags.isBestSeller)
-    );
-  } else if (sort === "featured") {
-    filtered = [...filtered].sort(
-      (a, b) => Number(b.flags.isFeatured) - Number(a.flags.isFeatured)
+    const isAdmin = session?.role === "admin";
+    const products = docs.map((doc) => {
+      const serialized = serializeProduct(doc);
+      return isAdmin ? serialized : maskProductStock(serialized);
+    });
+
+    return NextResponse.json({ products });
+  } catch (err) {
+    console.error("GET /api/products error:", err);
+    return NextResponse.json(
+      { error: "Catalog temporarily unavailable" },
+      { status: 503 }
     );
   }
-
-  if (hasLimit) {
-    const safeLimit = Number.isFinite(parsedLimit)
-      ? Math.min(100, Math.max(0, Math.floor(parsedLimit)))
-      : 100;
-    filtered = filtered.slice(0, safeLimit);
-  }
-
-  return NextResponse.json({ products: filtered, source });
 }
 
 async function generateNextProductCode(offset = 0): Promise<string> {
@@ -455,6 +505,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    revalidateTag("catalog");
+    revalidateTag(`product:${created.slug}`);
     revalidatePath("/");
     revalidatePath("/collections/[slug]", "page");
     revalidatePath("/product/[slug]", "page");

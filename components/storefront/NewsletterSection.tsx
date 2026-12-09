@@ -22,29 +22,28 @@ export function NewsletterSection() {
       const data = await res.json();
       if (!res.ok) {
         setStatus("error");
-        setMessage(data.error || "Please enter a valid email address.");
+        setMessage(data.error || "Please enter a valid email.");
         return;
       }
       setStatus("done");
       setEmail("");
-      setMessage("You are on the SLIDESOL dispatch list for private drops and seasonal releases.");
+      setMessage("You are subscribed.");
     } catch {
       setStatus("error");
-      setMessage("Unable to subscribe right now. Please try again shortly.");
+      setMessage("Could not subscribe. Try again.");
     }
   }
 
   return (
-    <section className="border-t border-hairline bg-beige/55">
-      <div className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 sm:py-20 lg:px-10 lg:py-24">
+    <section className="border-t border-hairline bg-[#F3ECE4] text-espresso">
+      <div className="mx-auto max-w-[1440px] px-6 py-16 sm:px-8 sm:py-24 lg:px-10">
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-end">
           <div className="lg:col-span-6">
-            <p className="text-xs font-medium text-ink-muted">Private dispatch</p>
-            <h2 className="mt-3 font-serif text-2xl font-normal text-espresso sm:text-3xl lg:text-4xl">
-              Receive early access to small-batch slipper editions
+            <h2 className="font-serif text-3xl font-normal text-espresso sm:text-4xl">
+              Stay updated
             </h2>
-            <p className="mt-3 max-w-lg text-sm leading-relaxed text-ink-secondary">
-              New imported editions, seasonal restock notices, and birthday member privileges delivered quietly to your inbox.
+            <p className="mt-3 text-sm sm:text-base leading-relaxed text-ink-secondary">
+              New arrivals and offers.
             </p>
           </div>
 
@@ -60,12 +59,12 @@ export function NewsletterSection() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Email address"
-                className="h-12 min-w-0 flex-1 border border-hairline bg-studio px-4 text-sm text-espresso placeholder:text-ink-muted focus:border-espresso focus:outline-none"
+                className="h-12 min-h-[48px] w-full min-w-0 flex-none sm:flex-1 border border-hairline bg-studio px-4 text-base sm:text-sm text-espresso placeholder:text-ink-muted focus:border-espresso focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={status === "submitting"}
-                className="h-12 w-full sm:w-auto shrink-0 bg-espresso px-7 text-sm font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed"
+                className="h-12 min-h-[48px] w-full sm:w-auto shrink-0 bg-espresso px-8 text-sm font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {status === "submitting" ? "Joining" : "Subscribe"}
               </button>
@@ -75,7 +74,7 @@ export function NewsletterSection() {
                 role={status === "error" ? "alert" : "status"}
                 aria-live="polite"
                 className={`mt-3 text-xs ${
-                  status === "error" ? "text-red-700" : "text-coffee"
+                  status === "error" ? "text-[#9B2C2C]" : "text-coffee"
                 }`}
               >
                 {message}

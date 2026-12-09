@@ -2,8 +2,9 @@ export const ALLOWED_IMAGE_URL_ERROR =
   "Only Cloudinary image URLs (https://res.cloudinary.com/...) or built-in /images/... paths are allowed.";
 
 const LOCAL_IMAGE_PATH_REGEX = /^\/images\/[a-zA-Z0-9/_-]+\.(?:jpe?g|png|webp)$/i;
-const CLOUDINARY_UPLOAD_PATH_REGEX = /^\/[a-zA-Z0-9_-]+\/image\/upload\/.+$/;
-const BLOCKED_EXTERNAL_EXTENSION_REGEX = /\.(?:svg|html?)$/i;
+const CLOUDINARY_UPLOAD_PATH_REGEX = /^\/([a-zA-Z0-9_-]+)\/image\/upload\/(.+)$/;
+const BLOCKED_EXTERNAL_EXTENSION_REGEX = /\.(?:svg|svgz|html?)$/i;
+const BLOCKED_CLOUDINARY_TRANSFORM_REGEX = /(?:^|[\/,])(?:f_svg|fl_attachment)(?:[\/,]|$)/i;
 
 export function isAllowedProductImageUrl(
   value: string,
@@ -45,15 +46,34 @@ export function isAllowedProductImageUrl(
   const pathname = parsed.pathname;
   const pathnameLower = pathname.toLowerCase();
 
-  if (pathnameLower.includes("..") || pathnameLower.includes("%2e")) {
+  if (
+    pathnameLower.includes("..") ||
+    pathnameLower.includes("%2e") ||
+    pathnameLower.includes("/image/fetch/") ||
+    pathnameLower.includes("/raw/upload/")
+  ) {
     return false;
   }
 
-  if (!CLOUDINARY_UPLOAD_PATH_REGEX.test(pathname)) {
+  const uploadMatch = CLOUDINARY_UPLOAD_PATH_REGEX.exec(pathname);
+  if (!uploadMatch) {
     return false;
   }
 
-  if (BLOCKED_EXTERNAL_EXTENSION_REGEX.test(pathname)) {
+  const configuredCloudName = (process.env.CLOUDINARY_CLOUD_NAME || "").trim();
+  if (
+    configuredCloudName &&
+    !/replace[-_]with/i.test(configuredCloudName) &&
+    uploadMatch[1] !== configuredCloudName
+  ) {
+    return false;
+  }
+
+  const restPath = uploadMatch[2];
+  if (
+    BLOCKED_EXTERNAL_EXTENSION_REGEX.test(restPath) ||
+    BLOCKED_CLOUDINARY_TRANSFORM_REGEX.test(restPath)
+  ) {
     return false;
   }
 

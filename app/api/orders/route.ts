@@ -48,6 +48,18 @@ function isValidCustomerPhone(raw: string): boolean {
   return digits.length >= 9 && digits.length <= 15;
 }
 
+const NO_STORE_PRIVATE_HEADERS = {
+  "Cache-Control": "no-store, private",
+};
+
+function sanitizeGiftNote(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 180);
+}
+
 const createOrderSchema = z.object({
   customer: z.object({
     fullName: z.string().trim().min(2).max(120),
@@ -96,6 +108,7 @@ const createOrderSchema = z.object({
     .min(1)
     .max(25),
   discountCode: z.string().trim().max(40).optional().default(""),
+  giftNote: z.string().trim().max(180).optional().default(""),
   displayCurrency: z.enum(["GHS", "USD", "GBP", "EUR"]).optional().default("GHS"),
 });
 
@@ -104,7 +117,7 @@ export async function GET(request: NextRequest) {
   if (!session) {
     return NextResponse.json(
       { error: "Authentication required." },
-      { status: 401 }
+      { status: 401, headers: NO_STORE_PRIVATE_HEADERS }
     );
   }
 
@@ -117,7 +130,7 @@ export async function GET(request: NextRequest) {
       if (!admin) {
         return NextResponse.json(
           { error: "Admin access required." },
-          { status: 401 }
+          { status: 401, headers: NO_STORE_PRIVATE_HEADERS }
         );
       }
       const rawLimit = Number(request.nextUrl.searchParams.get("limit") || 200);
@@ -130,7 +143,7 @@ export async function GET(request: NextRequest) {
         .skip((page - 1) * limit)
         .limit(limit)
         .lean();
-      return NextResponse.json({ orders });
+      return NextResponse.json({ orders }, { headers: NO_STORE_PRIVATE_HEADERS });
     }
 
     // Scope customer orders to authenticated userId (plus verified Clerk email for guest-to-account continuity)
@@ -145,16 +158,17 @@ export async function GET(request: NextRequest) {
         : { userId: session.userId };
 
     const orders = await Order.find(customerQuery)
+      .select("-notifications")
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
 
-    return NextResponse.json({ orders });
+    return NextResponse.json({ orders }, { headers: NO_STORE_PRIVATE_HEADERS });
   } catch (error) {
     console.error("Load orders error:", error);
     return NextResponse.json(
       { error: "Failed to load orders." },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_PRIVATE_HEADERS }
     );
   }
 }
@@ -300,8 +314,60 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Fail closed before persisting any order if Paystack is not configured
+    const paystackKey = (process.env.PAYSTACK_SECRET_KEY || "").trim();
+    if (!paystackKey || isPlaceholderValue(paystackKey)) {
+      return NextResponse.json(
+        {
+          error:
+            "Online payment checkout is temporarily unavailable. Please try again shortly or contact SLIDESOL Client Services.",
+        },
+        { status: 503 }
+      );
+    }
+
     await connectDB();
     const session = await getSession();
+
+    const rawIdempotencyKey = (
+      request.headers.get("idempotency-key") || ""
+    ).trim();
+    const idempotencyKey =
+      rawIdempotencyKey.length >= 8 && rawIdempotencyKey.length <= 128
+        ? rawIdempotencyKey
+        : "";
+
+    if (idempotencyKey) {
+      const existingOrder = await Order.findOne({ idempotencyKey }).lean();
+      if (existingOrder) {
+        const sameSession = Boolean(
+          session?.userId &&
+            existingOrder.userId &&
+            String(existingOrder.userId) === session.userId
+        );
+        const sameEmail =
+          existingOrder.customer.email.toLowerCase() ===
+          data.customer.email.toLowerCase();
+
+        if (sameSession || sameEmail) {
+          return NextResponse.json(
+            {
+              orderNumber: existingOrder.orderNumber,
+              paystackReference: existingOrder.payment.paystackReference,
+              paymentStatus: existingOrder.payment.status,
+              idempotentReplay: true,
+              paystackConfigured: true,
+            },
+            { status: 200 }
+          );
+        }
+
+        return NextResponse.json(
+          { error: "Idempotency key already used by another order." },
+          { status: 409 }
+        );
+      }
+    }
 
     const { pricedItems, subtotalGHS } = await validateAndPriceCart(data.items);
 
@@ -406,60 +472,89 @@ export async function POST(request: NextRequest) {
         : entry
     );
 
-    const order = await Order.create({
-      orderNumber,
-      userId: session?.userId,
-      customer: {
-        fullName: data.customer.fullName,
-        email: data.customer.email.toLowerCase(),
-        phone: data.customer.phone,
-        whatsapp: data.customer.whatsapp || data.customer.phone,
-      },
-      shippingAddress: sanitizedShippingAddress,
-      deliveryMethod: isPickup ? "pickup" : "delivery",
-      pickupStore: resolvedPickupStore,
-      courier: quote.courier,
-      trackingNumber: "",
-      estimatedDelivery: quote.estimatedDelivery,
-      trackingTimeline: initialTimeline,
-      items: pricedItems,
-      pricing: {
-        subtotalGHS,
-        discountGHS,
-        discountCode: appliedCode,
-        shippingFeeGHS: quote.feeGHS,
-        totalGHS,
-        displayCurrency: currencyCode,
-        exchangeRateUsed,
-      },
-      payment: {
-        status: "Pending",
-        paystackReference,
-        channel: "",
-      },
-      inventoryDecremented: false,
-    });
+    const sanitizedGiftNote = sanitizeGiftNote(data.giftNote || "");
+
+    let order;
+    try {
+      order = await Order.create({
+        orderNumber,
+        userId: session?.userId,
+        customer: {
+          fullName: data.customer.fullName,
+          email: data.customer.email.toLowerCase(),
+          phone: data.customer.phone,
+          whatsapp: data.customer.whatsapp || data.customer.phone,
+        },
+        shippingAddress: sanitizedShippingAddress,
+        deliveryMethod: isPickup ? "pickup" : "delivery",
+        pickupStore: resolvedPickupStore,
+        courier: quote.courier,
+        trackingNumber: "",
+        estimatedDelivery: quote.estimatedDelivery,
+        trackingTimeline: initialTimeline,
+        items: pricedItems,
+        pricing: {
+          subtotalGHS,
+          discountGHS,
+          discountCode: appliedCode,
+          shippingFeeGHS: quote.feeGHS,
+          totalGHS,
+          displayCurrency: currencyCode,
+          exchangeRateUsed,
+        },
+        payment: {
+          status: "Pending",
+          paystackReference,
+          channel: "",
+        },
+        giftNote: sanitizedGiftNote,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        inventoryDecremented: false,
+      });
+    } catch (createErr: unknown) {
+      const mongoErr = createErr as {
+        code?: number;
+        keyPattern?: Record<string, unknown>;
+      };
+      if (
+        idempotencyKey &&
+        mongoErr?.code === 11000 &&
+        mongoErr.keyPattern?.idempotencyKey
+      ) {
+        const existingOrder = await Order.findOne({ idempotencyKey }).lean();
+        if (existingOrder) {
+          const sameSession = Boolean(
+            session?.userId &&
+              existingOrder.userId &&
+              String(existingOrder.userId) === session.userId
+          );
+          const sameEmail =
+            existingOrder.customer.email.toLowerCase() ===
+            data.customer.email.toLowerCase();
+          if (sameSession || sameEmail) {
+            return NextResponse.json(
+              {
+                orderNumber: existingOrder.orderNumber,
+                paystackReference: existingOrder.payment.paystackReference,
+                paymentStatus: existingOrder.payment.status,
+                idempotentReplay: true,
+                paystackConfigured: true,
+              },
+              { status: 200 }
+            );
+          }
+          return NextResponse.json(
+            { error: "Idempotency key already used by another order." },
+            { status: 409 }
+          );
+        }
+      }
+      throw createErr;
+    }
 
     // Initialize Paystack transaction in GHS (pesewas = GHS * 100)
-    const paystackKey = (process.env.PAYSTACK_SECRET_KEY || "").trim();
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
     const callbackUrl = `${siteUrl}/checkout/callback?reference=${encodeURIComponent(paystackReference)}&orderNumber=${encodeURIComponent(orderNumber)}`;
-
-    if (!paystackKey || isPlaceholderValue(paystackKey)) {
-      return NextResponse.json(
-        {
-          order: {
-            orderNumber: order.orderNumber,
-            totalGHS: order.pricing.totalGHS,
-            paystackReference,
-          },
-          paystackConfigured: false,
-          error:
-            "Online payment checkout is temporarily unavailable. Your order reference has been logged — please contact SLIDESOL Client Services to complete payment.",
-        },
-        { status: 201 }
-      );
-    }
 
     let initRes: Response;
     let initJson: {

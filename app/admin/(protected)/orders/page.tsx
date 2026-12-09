@@ -13,9 +13,14 @@ import {
   Truck,
   Globe,
   AlertTriangle,
+  Check,
+  X,
+  Gift,
+  RefreshCw,
 } from "lucide-react";
 import { TRACKING_STAGES } from "@/lib/tracking-stages";
 import { formatGHS } from "@/lib/currency";
+import { safeFetchJson } from "@/lib/http";
 
 interface AdminOrderItem {
   productCode: string;
@@ -74,18 +79,19 @@ interface AdminOrder {
     discountCode?: string;
   };
   payment: {
-    status: "Pending" | "Paid" | "Failed";
+    status: "Pending" | "Paid" | "Failed" | "Reversed" | "Disputed";
     paystackReference: string;
     channel: string;
     paidAt?: string;
   };
+  giftNote?: string;
   inventoryDecremented?: boolean;
   oversoldRefundRequired?: boolean;
   notifications?: AdminOrderNotification[];
   createdAt: string;
 }
 
-type PaymentFilter = "All" | "Paid" | "Pending" | "Failed";
+type PaymentFilter = "All" | "Paid" | "Pending" | "Failed" | "Reversed" | "Disputed";
 type CourierOption = "Speedaf" | "DHL" | "In-Store Pickup";
 
 const FOCUS_RING =
@@ -188,6 +194,11 @@ export default function AdminOrdersPage() {
   const [stageInput, setStageInput] = useState<string>("Processing");
   const [noteInput, setNoteInput] = useState("");
   const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const [resendingNotification, setResendingNotification] = useState(false);
+  const [resendFeedback, setResendFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -280,14 +291,30 @@ export default function AdminOrdersPage() {
   }, [loadOrders]);
 
   const paymentCounts = useMemo(() => {
-    const counts = { All: orders.length, Paid: 0, Pending: 0, Failed: 0 };
+    const counts: Record<PaymentFilter, number> = {
+      All: orders.length,
+      Paid: 0,
+      Pending: 0,
+      Failed: 0,
+      Reversed: 0,
+      Disputed: 0,
+    };
     for (const o of orders) {
       if (o.payment.status === "Paid") counts.Paid += 1;
       else if (o.payment.status === "Pending") counts.Pending += 1;
       else if (o.payment.status === "Failed") counts.Failed += 1;
+      else if (o.payment.status === "Reversed") counts.Reversed += 1;
+      else if (o.payment.status === "Disputed") counts.Disputed += 1;
     }
     return counts;
   }, [orders]);
+
+  const visiblePaymentFilters = useMemo(() => {
+    const base: PaymentFilter[] = ["All", "Paid", "Pending", "Failed"];
+    if (paymentCounts.Reversed > 0) base.push("Reversed");
+    if (paymentCounts.Disputed > 0) base.push("Disputed");
+    return base;
+  }, [paymentCounts]);
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -324,7 +351,6 @@ export default function AdminOrdersPage() {
       setSelected(nextOrder);
       hydrateInspectorInputs(nextOrder);
       setNoteInput("");
-      setFeedback("");
     }
   }, [filteredOrders, loading, selected, hydrateInspectorInputs]);
 
@@ -333,11 +359,66 @@ export default function AdminOrdersPage() {
     hydrateInspectorInputs(order);
     setNoteInput("");
     setFeedback("");
+    setResendFeedback(null);
     setError("");
     setMobileView("inspector");
     if (typeof window !== "undefined" && window.innerWidth < 1280) {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  }
+
+  async function handleResendNotification(order: AdminOrder) {
+    if (resendingNotification) return;
+    setResendingNotification(true);
+    setResendFeedback(null);
+
+    const failedEntries = (order.notifications || []).filter(
+      (n) => n.status.toLowerCase() === "failed"
+    );
+    const hasFailedEmail = failedEntries.some(
+      (n) => n.channel.toLowerCase() === "email"
+    );
+    const hasFailedSms = failedEntries.some(
+      (n) => n.channel.toLowerCase() === "sms"
+    );
+    const channel: "email" | "sms" | "both" =
+      hasFailedEmail && !hasFailedSms
+        ? "email"
+        : hasFailedSms && !hasFailedEmail
+          ? "sms"
+          : "both";
+
+    const result = await safeFetchJson<{
+      ok?: boolean;
+      message?: string;
+      error?: string;
+    }>(
+      `/api/orders/${encodeURIComponent(order.orderNumber)}/resend-notification`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channel }),
+      }
+    );
+
+    if (!result.ok || result.data?.ok === false) {
+      setResendFeedback({
+        type: "error",
+        text:
+          result.data?.error ||
+          result.error ||
+          "Could not resend notification.",
+      });
+    } else {
+      setResendFeedback({
+        type: "success",
+        text:
+          result.data?.message ||
+          "Notification resent to the customer.",
+      });
+      await loadOrders({ silent: true });
+    }
+    setResendingNotification(false);
   }
 
   function buildLogisticsPayload(order: AdminOrder): Record<string, unknown> {
@@ -428,6 +509,12 @@ export default function AdminOrdersPage() {
   const recentNotifications = selected?.notifications
     ? [...selected.notifications].reverse()
     : [];
+  const selectedHasFailedNotification = recentNotifications.some(
+    (n) => n.status.toLowerCase() === "failed"
+  );
+  const selectedIsPaymentReversedOrDisputed =
+    selected?.payment.status === "Reversed" ||
+    selected?.payment.status === "Disputed";
 
   return (
     <div className="space-y-6 sm:space-y-8">
@@ -441,9 +528,41 @@ export default function AdminOrdersPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-[4px] border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800"
+          className="flex items-center justify-between gap-2 rounded-[4px] border border-red-300 bg-red-50 py-1.5 pl-4 pr-1.5 text-xs text-red-800"
         >
-          {error}
+          <span className="py-1.5 leading-snug">{error}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setError("")}
+            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] text-red-800 hover:bg-red-100/70 transition-colors duration-150 ${FOCUS_RING}`}
+          >
+            <X size={16} strokeWidth={1.5} />
+          </button>
+        </div>
+      )}
+
+      {feedback && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-[4px] border border-coffee/40 bg-studio py-1.5 pl-4 pr-1.5 text-xs text-espresso"
+        >
+          <span className="inline-flex items-start gap-2 py-1.5 leading-snug">
+            <Check
+              size={16}
+              strokeWidth={1.5}
+              className="mt-0.5 shrink-0 text-coffee"
+            />
+            <span>{feedback}</span>
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss status message"
+            onClick={() => setFeedback("")}
+            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] text-ink-muted hover:bg-alabaster hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+          >
+            <X size={16} strokeWidth={1.5} />
+          </button>
         </div>
       )}
 
@@ -458,8 +577,8 @@ export default function AdminOrdersPage() {
       ) : (
         <div className="space-y-4 lg:space-y-5">
           {/* Search & Payment Filter Bar */}
-          <div className="flex flex-col gap-3 rounded-[6px] border border-hairline bg-studio p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="relative flex-1 lg:max-w-md">
+          <div className="flex flex-col gap-3 rounded-[6px] border border-hairline bg-studio p-3.5 sm:p-4 xl:flex-row xl:items-center xl:justify-between">
+            <div className="relative flex-1 xl:max-w-md">
               <Search
                 size={16}
                 strokeWidth={1.5}
@@ -471,12 +590,12 @@ export default function AdminOrdersPage() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search order number, customer name, or email..."
                 aria-label="Search orders"
-                className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster pl-9 pr-3 text-xs text-espresso focus:border-espresso ${FOCUS_RING}`}
+                className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster pl-9 pr-3 text-xs text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(["All", "Paid", "Pending", "Failed"] as PaymentFilter[]).map(
+            <div className="flex flex-wrap items-center gap-2">
+              {visiblePaymentFilters.map(
                 (status) => {
                   const active = paymentFilter === status;
                   return (
@@ -484,7 +603,7 @@ export default function AdminOrdersPage() {
                       key={status}
                       type="button"
                       onClick={() => setPaymentFilter(status)}
-                      className={`h-9 rounded-[4px] border px-3 text-xs font-medium tabular-nums transition-colors duration-150 ${FOCUS_RING} ${
+                      className={`h-11 rounded-[4px] border px-3 text-xs font-medium tabular-nums transition-colors duration-150 lg:h-9 ${FOCUS_RING} ${
                         active
                           ? "border-espresso bg-espresso text-alabaster"
                           : "border-hairline bg-alabaster text-ink-secondary hover:border-espresso hover:text-espresso"
@@ -503,7 +622,7 @@ export default function AdminOrdersPage() {
             <button
               type="button"
               onClick={() => setMobileView("list")}
-              className={`h-10 rounded-[4px] border px-3 text-xs font-medium tabular-nums transition-colors duration-150 ${FOCUS_RING} ${
+              className={`h-11 rounded-[4px] border px-3 text-xs font-medium tabular-nums transition-colors duration-150 ${FOCUS_RING} ${
                 mobileView === "list"
                   ? "border-espresso bg-espresso text-alabaster"
                   : "border-hairline bg-studio text-espresso hover:border-espresso"
@@ -515,7 +634,7 @@ export default function AdminOrdersPage() {
               type="button"
               disabled={!selected}
               onClick={() => setMobileView("inspector")}
-              className={`h-10 truncate rounded-[4px] border px-3 text-xs font-medium tabular-nums transition-colors duration-150 disabled:opacity-50 ${FOCUS_RING} ${
+              className={`h-11 truncate rounded-[4px] border px-3 text-xs font-medium tabular-nums transition-colors duration-150 disabled:opacity-50 ${FOCUS_RING} ${
                 mobileView === "inspector"
                   ? "border-espresso bg-espresso text-alabaster"
                   : "border-hairline bg-studio text-espresso hover:border-espresso"
@@ -541,7 +660,7 @@ export default function AdminOrdersPage() {
                       setSearchQuery("");
                       setPaymentFilter("All");
                     }}
-                    className={`h-9 rounded-[4px] border border-hairline bg-alabaster px-3 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                    className={`h-11 rounded-[4px] border border-hairline bg-alabaster px-3 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 lg:h-9 ${FOCUS_RING}`}
                   >
                     Reset filters
                   </button>
@@ -555,6 +674,12 @@ export default function AdminOrdersPage() {
                     const isSelected =
                       selected?.orderNumber === order.orderNumber;
                     const isPickup = order.deliveryMethod === "pickup";
+                    const hasFailedNotif = (order.notifications || []).some(
+                      (n) => n.status.toLowerCase() === "failed"
+                    );
+                    const isReversedOrDisputed =
+                      order.payment.status === "Reversed" ||
+                      order.payment.status === "Disputed";
                     return (
                       <button
                         key={order.orderNumber}
@@ -564,29 +689,43 @@ export default function AdminOrdersPage() {
                           isSelected ? "bg-beige/60" : "hover:bg-alabaster"
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium uppercase tracking-wider text-espresso tabular-nums">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                          <span className="min-w-0 truncate text-xs font-medium uppercase tracking-wider text-espresso tabular-nums">
                             {order.orderNumber}
                           </span>
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex flex-wrap shrink-0 items-center gap-1.5">
                             {order.oversoldRefundRequired && (
                               <span className="rounded-[3px] border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-800">
-                                Oversold — refund required
+                                Oversold
                               </span>
                             )}
-                            <span
-                              className={`text-[11px] font-medium ${
-                                order.payment.status === "Paid"
-                                  ? "text-coffee"
-                                  : order.payment.status === "Failed"
-                                    ? "text-red-700"
-                                    : isSelected
-                                      ? "text-ink-secondary"
-                                      : "text-ink-muted"
-                              }`}
-                            >
-                              {order.payment.status}
-                            </span>
+                            {isReversedOrDisputed && (
+                              <span className="rounded-[3px] border border-red-700 bg-red-700 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                                {order.payment.status === "Disputed"
+                                  ? "Payment disputed — do not ship"
+                                  : "Payment reversed — do not ship"}
+                              </span>
+                            )}
+                            {hasFailedNotif && (
+                              <span className="rounded-[3px] border border-amber-400 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
+                                Alert failed
+                              </span>
+                            )}
+                            {!isReversedOrDisputed && (
+                              <span
+                                className={`text-[11px] font-medium ${
+                                  order.payment.status === "Paid"
+                                    ? "text-coffee"
+                                    : order.payment.status === "Failed"
+                                      ? "text-red-700"
+                                      : isSelected
+                                        ? "text-ink-secondary"
+                                        : "text-ink-muted"
+                                }`}
+                              >
+                                {order.payment.status}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <p className="mt-1 truncate text-sm font-medium text-espresso">
@@ -628,11 +767,37 @@ export default function AdminOrdersPage() {
                   <button
                     type="button"
                     onClick={() => setMobileView("list")}
-                    className={`inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-hairline bg-alabaster px-3 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 xl:hidden ${FOCUS_RING}`}
+                    className={`inline-flex h-11 items-center gap-1.5 rounded-[4px] border border-hairline bg-alabaster px-3 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 lg:h-9 xl:hidden ${FOCUS_RING}`}
                   >
                     <ArrowLeft size={16} strokeWidth={1.5} />
                     <span>Back to orders</span>
                   </button>
+
+                  {selectedIsPaymentReversedOrDisputed && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2.5 rounded-[4px] border border-red-700 bg-red-700 px-4 py-3 text-xs text-white"
+                    >
+                      <AlertTriangle
+                        size={16}
+                        strokeWidth={1.5}
+                        className="mt-0.5 shrink-0 text-white"
+                      />
+                      <div>
+                        <p className="font-semibold">
+                          {selected.payment.status === "Disputed"
+                            ? "Payment disputed — do not ship"
+                            : "Payment reversed — do not ship"}
+                        </p>
+                        <p className="mt-0.5 leading-relaxed text-red-50">
+                          Paystack reported a{" "}
+                          {selected.payment.status.toLowerCase()} payment for
+                          this order. Hold fulfillment and verify settlement in
+                          your Paystack dashboard before taking action.
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   {selected.oversoldRefundRequired && (
                     <div
@@ -672,7 +837,7 @@ export default function AdminOrdersPage() {
                       <h2 className="mt-1 font-serif text-xl text-espresso sm:text-2xl">
                         {selected.customer.fullName}
                       </h2>
-                      <p className="mt-0.5 break-all text-xs text-ink-secondary tabular-nums sm:break-normal">
+                      <p className="mt-0.5 break-words [overflow-wrap:anywhere] text-xs text-ink-secondary tabular-nums">
                         {selected.customer.email} · {selected.customer.phone}
                       </p>
                       <div className="mt-2">
@@ -680,7 +845,7 @@ export default function AdminOrdersPage() {
                           href={`/account/orders/${encodeURIComponent(selected.orderNumber)}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className={`inline-flex items-center gap-1.5 rounded-[2px] text-[11px] font-medium text-coffee hover:underline ${FOCUS_RING}`}
+                          className={`inline-flex min-h-11 items-center gap-1.5 rounded-[2px] text-xs font-medium text-coffee hover:underline lg:min-h-0 lg:text-[11px] ${FOCUS_RING}`}
                         >
                           <span>Open customer receipt</span>
                           <ExternalLink size={16} strokeWidth={1.5} />
@@ -696,7 +861,8 @@ export default function AdminOrdersPage() {
                         className={
                           selected.payment.status === "Paid"
                             ? "font-medium text-coffee"
-                            : selected.payment.status === "Failed"
+                            : selected.payment.status === "Failed" ||
+                                selectedIsPaymentReversedOrDisputed
                               ? "font-medium text-red-700"
                               : "text-ink-muted"
                         }
@@ -706,13 +872,24 @@ export default function AdminOrdersPage() {
                           ? ` (${selected.payment.channel})`
                           : ""}
                       </p>
+                      {selectedIsPaymentReversedOrDisputed && (
+                        <span className="mt-1.5 inline-flex items-center gap-1 rounded-[3px] border border-red-700 bg-red-700 px-2 py-0.5 text-[11px] font-medium text-white">
+                          <AlertTriangle size={16} strokeWidth={1.5} />
+                          <span>
+                            {selected.payment.status === "Disputed"
+                              ? "Payment disputed — do not ship"
+                              : "Payment reversed — do not ship"}
+                          </span>
+                        </span>
+                      )}
                       {selected.oversoldRefundRequired && (
                         <span className="mt-1.5 inline-flex items-center gap-1 rounded-[3px] border border-red-300 bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-800">
-                          <AlertTriangle size={12} strokeWidth={1.75} />
+                          <AlertTriangle size={16} strokeWidth={1.5} />
                           <span>Oversold — manual refund required</span>
                         </span>
                       )}
                       {selected.payment.status !== "Paid" &&
+                        !selectedIsPaymentReversedOrDisputed &&
                         !selected.oversoldRefundRequired && (
                         <div className="mt-2">
                           {confirmingPayment ? (
@@ -724,17 +901,17 @@ export default function AdminOrdersPage() {
                                 </span>{" "}
                                 paid and decrement stock?
                               </p>
-                              <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                                 <button
                                   type="button"
                                   disabled={saving}
                                   onClick={() =>
                                     handleUpdateOrder(
                                       { markPaid: true },
-                                      "Payment confirmed and stock decremented."
+                                      `Payment confirmed for ${selected.orderNumber} and stock updated.`
                                     )
                                   }
-                                  className={`h-8 rounded-[4px] bg-coffee px-2.5 text-[11px] font-medium text-alabaster hover:bg-espresso transition-colors duration-150 disabled:opacity-60 ${FOCUS_RING}`}
+                                  className={`h-11 rounded-[4px] bg-coffee px-3 text-xs font-medium text-alabaster hover:bg-espresso transition-colors duration-150 disabled:opacity-60 lg:h-9 lg:px-2.5 lg:text-[11px] ${FOCUS_RING}`}
                                 >
                                   {saving ? "Confirming..." : "Confirm paid"}
                                 </button>
@@ -742,7 +919,7 @@ export default function AdminOrdersPage() {
                                   type="button"
                                   disabled={saving}
                                   onClick={() => setConfirmingPayment(false)}
-                                  className={`h-8 rounded-[4px] border border-hairline bg-studio px-2.5 text-[11px] font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                                  className={`h-11 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 lg:h-9 lg:px-2.5 lg:text-[11px] ${FOCUS_RING}`}
                                 >
                                   Cancel
                                 </button>
@@ -753,7 +930,7 @@ export default function AdminOrdersPage() {
                               type="button"
                               disabled={saving}
                               onClick={() => setConfirmingPayment(true)}
-                              className={`min-h-[36px] rounded-[4px] bg-coffee px-3 py-1.5 text-[11px] font-medium text-alabaster hover:bg-espresso transition-colors duration-150 disabled:opacity-60 ${FOCUS_RING}`}
+                              className={`min-h-11 rounded-[4px] bg-coffee px-3.5 py-2 text-xs font-medium text-alabaster hover:bg-espresso transition-colors duration-150 disabled:opacity-60 lg:min-h-9 lg:px-3 lg:py-1.5 lg:text-[11px] ${FOCUS_RING}`}
                             >
                               Confirm payment &amp; decrement stock
                             </button>
@@ -907,6 +1084,25 @@ export default function AdminOrdersPage() {
                     )}
                   </div>
 
+                  {/* Gift Note Callout (when present) */}
+                  {selected.giftNote?.trim() && (
+                    <div className="flex items-start gap-2.5 rounded-[4px] border border-coffee/30 bg-beige/40 p-3.5 text-xs text-espresso sm:p-4">
+                      <Gift
+                        size={16}
+                        strokeWidth={1.5}
+                        className="mt-0.5 shrink-0 text-coffee"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-medium text-espresso">
+                          Gift note:{" "}
+                          <span className="font-normal text-ink-secondary">
+                            {selected.giftNote.trim()}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Courier, Tracking, ETA & Shipping Note Editor */}
                   <div className="space-y-3 border-t border-hairline pt-5">
                     <p className="text-xs font-medium text-espresso">
@@ -926,7 +1122,7 @@ export default function AdminOrdersPage() {
                           onChange={(e) =>
                             setCourierInput(e.target.value as CourierOption)
                           }
-                          className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-2.5 text-xs text-espresso focus:border-espresso ${FOCUS_RING}`}
+                          className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-2.5 text-xs text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
                         >
                           <option value="Speedaf">Speedaf (Ghana)</option>
                           <option value="DHL">DHL (International)</option>
@@ -949,7 +1145,7 @@ export default function AdminOrdersPage() {
                           value={trackingInput}
                           onChange={(e) => setTrackingInput(e.target.value)}
                           placeholder="SPD-GH-0000000 or DHL-0000000000"
-                          className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso tabular-nums focus:border-espresso ${FOCUS_RING}`}
+                          className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso tabular-nums focus:border-espresso lg:h-10 ${FOCUS_RING}`}
                         />
                       </div>
 
@@ -966,7 +1162,7 @@ export default function AdminOrdersPage() {
                           value={etaInput}
                           onChange={(e) => setEtaInput(e.target.value)}
                           placeholder="1–2 business days"
-                          className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso tabular-nums focus:border-espresso ${FOCUS_RING}`}
+                          className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso tabular-nums focus:border-espresso lg:h-10 ${FOCUS_RING}`}
                         />
                       </div>
 
@@ -986,7 +1182,7 @@ export default function AdminOrdersPage() {
                           value={addressNoteInput}
                           onChange={(e) => setAddressNoteInput(e.target.value)}
                           placeholder="Delivery landmark or dispatch note"
-                          className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso focus:border-espresso ${FOCUS_RING}`}
+                          className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
                         />
                       </div>
                     </div>
@@ -995,7 +1191,7 @@ export default function AdminOrdersPage() {
                       type="button"
                       disabled={saving}
                       onClick={handleSaveLogistics}
-                      className={`h-10 rounded-[4px] border border-espresso px-4 text-xs font-medium text-espresso hover:bg-espresso hover:text-alabaster transition-colors duration-150 disabled:opacity-60 ${FOCUS_RING}`}
+                      className={`h-11 w-full rounded-[4px] border border-espresso px-4 text-xs font-medium text-espresso hover:bg-espresso hover:text-alabaster transition-colors duration-150 disabled:opacity-60 sm:w-auto lg:h-9 ${FOCUS_RING}`}
                     >
                       Save logistics
                     </button>
@@ -1019,6 +1215,12 @@ export default function AdminOrdersPage() {
                             Oversold — manual refund required. Post-payment
                             fulfillment stages are disabled.
                           </p>
+                        ) : selectedIsPaymentReversedOrDisputed ? (
+                          <p className="text-xs font-medium text-red-700">
+                            {selected.payment.status === "Disputed"
+                              ? "Payment disputed — do not ship. Post-payment fulfillment stages are disabled."
+                              : "Payment reversed — do not ship. Post-payment fulfillment stages are disabled."}
+                          </p>
                         ) : isUnpaid ? (
                           <p className="text-xs text-ink-muted">
                             Confirm payment before advancing post-payment
@@ -1037,7 +1239,7 @@ export default function AdminOrdersPage() {
                               id="order-stage"
                               value={stageInput}
                               onChange={(e) => setStageInput(e.target.value)}
-                              className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso focus:border-espresso ${FOCUS_RING}`}
+                              className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
                             >
                               {TRACKING_STAGES.map((stage) => {
                                 const optionDisabled =
@@ -1068,7 +1270,7 @@ export default function AdminOrdersPage() {
                               value={noteInput}
                               onChange={(e) => setNoteInput(e.target.value)}
                               placeholder="Dispatched from Osu hub"
-                              className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso focus:border-espresso ${FOCUS_RING}`}
+                              className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
                             />
                           </div>
                         </div>
@@ -1076,15 +1278,10 @@ export default function AdminOrdersPage() {
                           type="button"
                           disabled={saving || stageDisabled}
                           onClick={handleMarkStage}
-                          className={`h-11 w-full rounded-[4px] bg-espresso px-5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 sm:h-10 sm:w-auto ${FOCUS_RING}`}
+                          className={`h-11 w-full rounded-[4px] bg-espresso px-5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto lg:h-9 ${FOCUS_RING}`}
                         >
                           {saving ? "Updating..." : `Mark stage: ${stageInput}`}
                         </button>
-                        {feedback && (
-                          <p role="status" className="text-xs text-coffee">
-                            {feedback}
-                          </p>
-                        )}
                       </div>
                     );
                   })()}
@@ -1118,14 +1315,62 @@ export default function AdminOrdersPage() {
 
                   {/* Recent Email/SMS Notification Dispatch Log */}
                   <div className="border-t border-hairline pt-4">
-                    <div className="mb-3 flex items-center justify-between">
-                      <p className="text-xs font-medium text-espresso">
-                        Notification dispatch log
-                      </p>
-                      <span className="text-[11px] text-ink-muted tabular-nums">
-                        {recentNotifications.length} logged
-                      </span>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs font-medium text-espresso">
+                          Notification dispatch log
+                        </p>
+                        {selectedHasFailedNotification && (
+                          <span className="inline-flex items-center gap-1 rounded-[3px] border border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                            <AlertTriangle size={16} strokeWidth={1.5} />
+                            <span>Failed notification</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-ink-muted tabular-nums">
+                          {recentNotifications.length} logged
+                        </span>
+                        <button
+                          type="button"
+                          disabled={resendingNotification}
+                          onClick={() => handleResendNotification(selected)}
+                          className={`inline-flex h-11 items-center gap-1.5 rounded-[4px] border px-3 text-xs font-medium transition-colors duration-150 disabled:opacity-60 lg:h-8 lg:px-2.5 lg:text-[11px] ${FOCUS_RING} ${
+                            selectedHasFailedNotification
+                              ? "border-espresso bg-espresso text-alabaster hover:bg-coffee"
+                              : "border-hairline bg-studio text-espresso hover:border-espresso"
+                          }`}
+                        >
+                          <RefreshCw
+                            size={16}
+                            strokeWidth={1.5}
+                            className={
+                              resendingNotification ? "animate-spin" : ""
+                            }
+                          />
+                          <span>
+                            {resendingNotification
+                              ? "Resending..."
+                              : "Resend notification"}
+                          </span>
+                        </button>
+                      </div>
                     </div>
+
+                    {resendFeedback && (
+                      <div
+                        role={
+                          resendFeedback.type === "error" ? "alert" : "status"
+                        }
+                        className={`mb-3 rounded-[4px] border px-3 py-2 text-xs ${
+                          resendFeedback.type === "error"
+                            ? "border-red-300 bg-red-50 text-red-800"
+                            : "border-coffee/40 bg-alabaster text-espresso"
+                        }`}
+                      >
+                        {resendFeedback.text}
+                      </div>
+                    )}
 
                     {recentNotifications.length === 0 ? (
                       <p className="text-xs text-ink-muted">

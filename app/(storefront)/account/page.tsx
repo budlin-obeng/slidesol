@@ -21,6 +21,7 @@ import {
   Copy,
   Check,
   Lock,
+  Download,
 } from "lucide-react";
 import { useStore } from "@/components/providers/StoreProvider";
 import {
@@ -30,6 +31,7 @@ import {
   ClerkSignOutButton,
 } from "@/components/providers/ClerkWrapper";
 import { formatGHS, formatMoney } from "@/lib/currency";
+import { safeFetchJson } from "@/lib/http";
 import { GHANA_REGIONS, SUPPORTED_COUNTRIES } from "@/lib/shipping";
 import type { SerializedProduct } from "@/lib/catalog-service";
 
@@ -171,6 +173,14 @@ function AccountContent() {
   const [profileNotice, setProfileNotice] = useState("");
   const [profileError, setProfileError] = useState("");
 
+  // Data & privacy state
+  const [exportingData, setExportingData] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
+  const [deletingData, setDeletingData] = useState(false);
+  const [privacyNotice, setPrivacyNotice] = useState("");
+  const [privacyError, setPrivacyError] = useState("");
+
   // Return form
   const [retOrderNumber, setRetOrderNumber] = useState("");
   const [retUseManualOrder, setRetUseManualOrder] = useState(false);
@@ -243,14 +253,16 @@ function AccountContent() {
   const loadAccount = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/account/profile");
-      if (!res.ok) {
-        setUser(null);
-        setLoading(false);
-        return;
-      }
-      const data = await res.json();
-      if (!data.authenticated || !data.user) {
+      const { ok, data } = await safeFetchJson<{
+        authenticated?: boolean;
+        user?: AccountUser;
+        birthdayBenefit?: {
+          eligible: boolean;
+          code: string | null;
+          used: boolean;
+        };
+      }>("/api/account/profile");
+      if (!ok || !data?.authenticated || !data.user) {
         setUser(null);
         setLoading(false);
         return;
@@ -268,21 +280,19 @@ function AccountContent() {
         data.birthdayBenefit || { eligible: false, code: null, used: false }
       );
 
-      const [ordersRes, returnsRes] = await Promise.all([
-        fetch("/api/orders"),
-        fetch("/api/returns"),
+      const [ordersResult, returnsResult] = await Promise.all([
+        safeFetchJson<{ orders?: OrderRecord[] }>("/api/orders"),
+        safeFetchJson<{ returns?: ReturnRecord[] }>("/api/returns"),
       ]);
-      if (ordersRes.ok) {
-        const od = await ordersRes.json();
-        const loadedOrders: OrderRecord[] = od.orders || [];
+      if (ordersResult.ok) {
+        const loadedOrders: OrderRecord[] = ordersResult.data?.orders || [];
         setOrders(loadedOrders);
         if (loadedOrders[0]?.orderNumber) {
           setRetOrderNumber((prev) => prev || loadedOrders[0].orderNumber);
         }
       }
-      if (returnsRes.ok) {
-        const rd = await returnsRes.json();
-        setReturns(rd.returns || []);
+      if (returnsResult.ok) {
+        setReturns(returnsResult.data?.returns || []);
       }
     } catch {
       setUser(null);
@@ -300,14 +310,14 @@ function AccountContent() {
     if (user || localWishlistIds.length === 0) return;
     const controller = new AbortController();
     setLoadingGuestWishlist(true);
-    fetch("/api/products", { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data?.products)) {
+    safeFetchJson<{ products?: SerializedProduct[] }>("/api/products", {
+      signal: controller.signal,
+    })
+      .then(({ ok, data }) => {
+        if (ok && Array.isArray(data?.products)) {
           setGuestCatalog(data.products);
         }
       })
-      .catch(() => {})
       .finally(() => setLoadingGuestWishlist(false));
     return () => controller.abort();
   }, [user, localWishlistIds.length]);
@@ -349,20 +359,19 @@ function AccountContent() {
               birthdayDay: bdayDay ? Number(bdayDay) : undefined,
             };
 
-      const res = await fetch(endpoint, {
+      const { ok, data, error: fetchError } = await safeFetchJson<{
+        error?: string;
+      }>(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setAuthError(data.error || "Authentication failed.");
+      if (!ok) {
+        setAuthError(data?.error || fetchError || "Authentication failed.");
       } else {
         await refreshAuthAndSyncWishlist();
         await loadAccount();
       }
-    } catch {
-      setAuthError("Unable to reach authentication service.");
     } finally {
       setSubmitting(false);
     }
@@ -373,29 +382,26 @@ function AccountContent() {
     if (!forgotEmail.trim() || forgotSending) return;
     setForgotSending(true);
     setForgotNotice(null);
-    try {
-      const res = await fetch("/api/auth/forgot-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: forgotEmail.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setForgotNotice({
-          type: "error",
-          text: data.error || "Unable to send reset link.",
-        });
-      } else {
-        setForgotNotice({ type: "ok", text: data.message });
-      }
-    } catch {
+    const { ok, data, error: fetchError } = await safeFetchJson<{
+      message?: string;
+      error?: string;
+    }>("/api/auth/forgot-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: forgotEmail.trim() }),
+    });
+    if (!ok) {
       setForgotNotice({
         type: "error",
-        text: "Network error while requesting password reset.",
+        text: data?.error || fetchError || "Unable to send reset link.",
       });
-    } finally {
-      setForgotSending(false);
+    } else {
+      setForgotNotice({
+        type: "ok",
+        text: data?.message || "Password reset link sent.",
+      });
     }
+    setForgotSending(false);
   }
 
   async function handleLocalSignOutCleanup() {
@@ -414,23 +420,21 @@ function AccountContent() {
     if (claimingBirthday) return;
     setClaimingBirthday(true);
     setBirthdayError("");
-    try {
-      const res = await fetch("/api/account/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "claim_birthday_code" }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setBirthdayError(data.error || "Could not claim birthday code.");
-      } else {
-        await loadAccount();
-      }
-    } catch {
-      setBirthdayError("Unable to reach profile service.");
-    } finally {
-      setClaimingBirthday(false);
+    const { ok, data, error: fetchError } = await safeFetchJson<{
+      error?: string;
+    }>("/api/account/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "claim_birthday_code" }),
+    });
+    if (!ok) {
+      setBirthdayError(
+        data?.error || fetchError || "Could not claim birthday code."
+      );
+    } else {
+      await loadAccount();
     }
+    setClaimingBirthday(false);
   }
 
   async function handleCopyBirthdayCode(code: string) {
@@ -443,58 +447,63 @@ function AccountContent() {
     }
   }
 
+  const trimmedCustomCountry = addrCustomCountry.trim();
+  const isAddrOtherIntl = addrCountry === "Other International";
+  const isAddrGhana =
+    addrCountry === "Ghana" ||
+    (isAddrOtherIntl && trimmedCustomCountry.toLowerCase() === "ghana");
+
   async function handleAddAddress(e: React.FormEvent) {
     e.preventDefault();
     if (savingAddress) return;
     setAddrError("");
     setAddrNotice("");
 
-    const finalCountry =
-      addrCountry === "Other International"
-        ? addrCustomCountry.trim()
+    const finalCountry = isAddrGhana
+      ? "Ghana"
+      : isAddrOtherIntl
+        ? trimmedCustomCountry
         : addrCountry;
     if (!finalCountry) {
-      setAddrError("Please enter your destination country name.");
+      setAddrError("Please enter your country name.");
       return;
     }
 
     setSavingAddress(true);
-    try {
-      const res = await fetch("/api/account/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "add_address",
-          address: {
-            label: addrLabel.trim() || "Primary Address",
-            country: finalCountry,
-            region: finalCountry === "Ghana" ? addrRegion : "",
-            city: addrCity.trim(),
-            landmarkOrGps: finalCountry === "Ghana" ? addrLandmark.trim() : "",
-            streetAddress: finalCountry === "Ghana" ? "" : addrStreet.trim(),
-            postalCode: finalCountry === "Ghana" ? "" : addrPostal.trim(),
-            isDefault: true,
-          },
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAddrError(data.error || "Could not save delivery address.");
-      } else {
-        setAddrLabel("");
-        setAddrCustomCountry("");
-        setAddrCity("");
-        setAddrLandmark("");
-        setAddrStreet("");
-        setAddrPostal("");
-        setAddrNotice("Delivery address saved.");
-        await loadAccount();
-      }
-    } catch {
-      setAddrError("Network error while saving address.");
-    } finally {
-      setSavingAddress(false);
+    const { ok, data, error: fetchError } = await safeFetchJson<{
+      error?: string;
+    }>("/api/account/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "add_address",
+        address: {
+          label: addrLabel.trim() || "Primary Address",
+          country: finalCountry,
+          region: isAddrGhana ? addrRegion : "",
+          city: addrCity.trim(),
+          landmarkOrGps: isAddrGhana ? addrLandmark.trim() : "",
+          streetAddress: isAddrGhana ? "" : addrStreet.trim(),
+          postalCode: isAddrGhana ? "" : addrPostal.trim(),
+          isDefault: true,
+        },
+      }),
+    });
+    if (!ok) {
+      setAddrError(
+        data?.error || fetchError || "Could not save delivery address."
+      );
+    } else {
+      setAddrLabel("");
+      setAddrCustomCountry("");
+      setAddrCity("");
+      setAddrLandmark("");
+      setAddrStreet("");
+      setAddrPostal("");
+      setAddrNotice("Delivery address saved.");
+      await loadAccount();
     }
+    setSavingAddress(false);
   }
 
   async function handleSetDefaultAddress(addressId: string) {
@@ -502,24 +511,22 @@ function AccountContent() {
     setSettingDefaultAddressId(addressId);
     setAddrError("");
     setAddrNotice("");
-    try {
-      const res = await fetch("/api/account/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "set_default_address", addressId }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAddrError(data.error || "Could not update default address.");
-      } else {
-        setAddrNotice("Default delivery address updated.");
-        await loadAccount();
-      }
-    } catch {
-      setAddrError("Network error while updating default address.");
-    } finally {
-      setSettingDefaultAddressId(null);
+    const { ok, data, error: fetchError } = await safeFetchJson<{
+      error?: string;
+    }>("/api/account/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "set_default_address", addressId }),
+    });
+    if (!ok) {
+      setAddrError(
+        data?.error || fetchError || "Could not update default address."
+      );
+    } else {
+      setAddrNotice("Default delivery address updated.");
+      await loadAccount();
     }
+    setSettingDefaultAddressId(null);
   }
 
   async function handleRemoveAddress(addressId: string) {
@@ -528,24 +535,20 @@ function AccountContent() {
     setConfirmDeleteAddressId(null);
     setAddrError("");
     setAddrNotice("");
-    try {
-      const res = await fetch("/api/account/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "remove_address", addressId }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAddrError(data.error || "Could not delete address.");
-      } else {
-        setAddrNotice("Address removed.");
-        await loadAccount();
-      }
-    } catch {
-      setAddrError("Network error while removing address.");
-    } finally {
-      setRemovingAddressId(null);
+    const { ok, data, error: fetchError } = await safeFetchJson<{
+      error?: string;
+    }>("/api/account/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "remove_address", addressId }),
+    });
+    if (!ok) {
+      setAddrError(data?.error || fetchError || "Could not delete address.");
+    } else {
+      setAddrNotice("Address removed.");
+      await loadAccount();
     }
+    setRemovingAddressId(null);
   }
 
   async function handleProfileUpdate(e: React.FormEvent) {
@@ -577,24 +580,114 @@ function AccountContent() {
     }
 
     setSavingProfile(true);
-    try {
-      const res = await fetch("/api/account/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setProfileError(data.error || "Could not update profile.");
-      } else {
-        setProfileNotice("Profile details updated.");
-        await loadAccount();
-      }
-    } catch {
-      setProfileError("Network error while updating profile.");
-    } finally {
-      setSavingProfile(false);
+    const { ok, data, error: fetchError } = await safeFetchJson<{
+      error?: string;
+    }>("/api/account/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!ok) {
+      setProfileError(
+        data?.error || fetchError || "Could not update profile."
+      );
+    } else {
+      setProfileNotice("Profile details updated.");
+      await loadAccount();
     }
+    setSavingProfile(false);
+  }
+
+  async function handleDownloadMyData() {
+    if (exportingData) return;
+    setExportingData(true);
+    setPrivacyError("");
+    setPrivacyNotice("");
+    try {
+      const response = await fetch("/api/account/export", {
+        method: "GET",
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        let message = "Could not export your data right now.";
+        try {
+          const errJson = (await response.json()) as { error?: string };
+          if (errJson?.error) message = errJson.error;
+        } catch {
+          // ignore non-JSON error body
+        }
+        setPrivacyError(message);
+        return;
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "slidesol-my-data.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      setPrivacyNotice("Your data export has been downloaded.");
+    } catch {
+      setPrivacyError("Could not export your data right now.");
+    } finally {
+      setExportingData(false);
+    }
+  }
+
+  async function handleDeleteMyData(e: React.FormEvent) {
+    e.preventDefault();
+    if (deletingData) return;
+    setPrivacyError("");
+    setPrivacyNotice("");
+
+    if (deleteConfirmInput.trim() !== "DELETE") {
+      setPrivacyError("Type DELETE in uppercase to confirm.");
+      return;
+    }
+
+    setDeletingData(true);
+    const { ok, data, error: fetchError } = await safeFetchJson<{
+      ok?: boolean;
+      message?: string;
+      error?: string;
+    }>("/api/account/delete", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: "DELETE" }),
+    });
+
+    if (!ok) {
+      setPrivacyError(
+        data?.error || fetchError || "Could not anonymize your data right now."
+      );
+    } else {
+      setShowDeleteConfirm(false);
+      setDeleteConfirmInput("");
+      setPrivacyNotice(
+        data?.message || "Your SLIDESOL profile data has been anonymized."
+      );
+      setProfileName("Deleted Client");
+      setProfilePhone("");
+      setProfileBdayMonth("");
+      setProfileBdayDay("");
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              fullName: "Deleted Client",
+              phone: "",
+              savedAddresses: [],
+              wishlist: [],
+              birthday: undefined,
+              birthdayLocked: false,
+            }
+          : prev
+      );
+    }
+    setDeletingData(false);
   }
 
   async function handleReturnSubmit(e: React.FormEvent) {
@@ -609,33 +702,27 @@ function AccountContent() {
     }
 
     setSubmittingReturn(true);
-    try {
-      const res = await fetch("/api/returns", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderNumber: retOrderNumber.trim(),
-          type: retType,
-          requestedSize: retType === "Exchange" ? retRequestedSize : "",
-          reason: retReason.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setRetError(data.error || "Could not submit request.");
-      } else {
-        setRetReason("");
-        setRetRequestedSize("");
-        setRetNotice(
-          "Your return/exchange request has been logged for Client Services review."
-        );
-        await loadAccount();
-      }
-    } catch {
-      setRetError("Network error while submitting request.");
-    } finally {
-      setSubmittingReturn(false);
+    const { ok, data, error: fetchError } = await safeFetchJson<{
+      error?: string;
+    }>("/api/returns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        orderNumber: retOrderNumber.trim(),
+        type: retType,
+        requestedSize: retType === "Exchange" ? retRequestedSize : "",
+        reason: retReason.trim(),
+      }),
+    });
+    if (!ok) {
+      setRetError(data?.error || fetchError || "Could not submit request.");
+    } else {
+      setRetReason("");
+      setRetRequestedSize("");
+      setRetNotice("Your request has been sent to our team.");
+      await loadAccount();
     }
+    setSubmittingReturn(false);
   }
 
   function handleRemoveSignedInWishlist(productId: string) {
@@ -663,7 +750,7 @@ function AccountContent() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-[1120px] px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24 text-sm text-ink-secondary">
+      <div className="mx-auto max-w-[1120px] px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24 text-sm text-ink-secondary">
         Loading My SLIDESOL...
       </div>
     );
@@ -674,7 +761,7 @@ function AccountContent() {
     const regMaxDay = getDaysInMonth(bdayMonth);
 
     return (
-      <div className="mx-auto max-w-[1120px] px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24">
+      <div className="mx-auto max-w-[1120px] px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24">
         {showGuestWishlist && (
           <section className="mb-12 border-b border-hairline pb-12">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -687,7 +774,7 @@ function AccountContent() {
                 </h1>
               </div>
               <p className="text-xs text-ink-secondary">
-                Sign in below to sync your saved slippers across devices.
+                Sign in below to sync across devices.
               </p>
             </div>
 
@@ -746,7 +833,7 @@ function AccountContent() {
                       <button
                         type="button"
                         onClick={() => toggleWishlist(p._id)}
-                        className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-xs text-ink-muted hover:text-red-700 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee sm:min-h-9"
+                        className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-xs text-ink-muted hover:text-red-700 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee lg:min-h-9"
                       >
                         <Trash2 size={16} strokeWidth={1.5} />
                         <span>Remove</span>
@@ -803,24 +890,6 @@ function AccountContent() {
 
             <div className="flex justify-center">
               {authMode === "login" ? <ClerkSignInBox /> : <ClerkSignUpBox />}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-4 text-xs text-ink-muted">
-              <span>Prefer a dedicated page?</span>
-              <div className="flex items-center gap-4">
-                <Link
-                  href="/sign-in"
-                  className="font-medium text-espresso hover:text-coffee underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
-                >
-                  Sign in page
-                </Link>
-                <Link
-                  href="/sign-up"
-                  className="font-medium text-espresso hover:text-coffee underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
-                >
-                  Create account page
-                </Link>
-              </div>
             </div>
           </div>
         ) : (
@@ -880,7 +949,7 @@ function AccountContent() {
                       autoComplete="name"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                     />
                   </div>
                   <div>
@@ -897,7 +966,7 @@ function AccountContent() {
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="+233..."
-                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                     />
                   </div>
                   <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
@@ -919,7 +988,7 @@ function AccountContent() {
                             setBdayDay(String(limit));
                           }
                         }}
-                        className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                        className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                       >
                         <option value="">Month</option>
                         {Array.from({ length: 12 }, (_, i) => i + 1).map(
@@ -951,7 +1020,7 @@ function AccountContent() {
                         value={bdayDay}
                         onChange={(e) => setBdayDay(e.target.value)}
                         placeholder={`1–${regMaxDay}`}
-                        className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
+                        className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
                       />
                     </div>
                   </div>
@@ -972,7 +1041,7 @@ function AccountContent() {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                 />
               </div>
 
@@ -993,7 +1062,7 @@ function AccountContent() {
                   }
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                 />
               </div>
 
@@ -1024,7 +1093,7 @@ function AccountContent() {
                       setForgotEmail(email);
                       setForgotNotice(null);
                     }}
-                    className="text-xs text-coffee hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
+                    className="inline-flex min-h-11 items-center text-xs text-coffee hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
                   >
                     {forgotMode ? "Hide password reset" : "Forgot password?"}
                   </button>
@@ -1041,8 +1110,7 @@ function AccountContent() {
                   Reset your password
                 </p>
                 <p className="text-xs text-ink-secondary">
-                  Enter your My SLIDESOL email address to receive a 30-minute
-                  reset link.
+                  Enter your email to get a 30-minute reset link.
                 </p>
                 <div>
                   <label
@@ -1059,7 +1127,7 @@ function AccountContent() {
                     value={forgotEmail}
                     onChange={(e) => setForgotEmail(e.target.value)}
                     placeholder="Email address"
-                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                   />
                 </div>
                 {forgotNotice && (
@@ -1104,10 +1172,10 @@ function AccountContent() {
   );
   const accountTabs = [
     { id: "orders", label: "Orders", icon: Package },
-    { id: "addresses", label: "Saved addresses", icon: MapPin },
+    { id: "addresses", label: "Addresses", icon: MapPin },
     { id: "wishlist", label: "Wishlist", icon: Heart },
-    { id: "returns", label: "Returns & exchanges", icon: RotateCcw },
-    { id: "profile", label: "Profile & birthday", icon: UserIcon },
+    { id: "returns", label: "Returns", icon: RotateCcw },
+    { id: "profile", label: "Profile", icon: UserIcon },
   ];
 
   const hasOrdersForSelect = orders.length > 0;
@@ -1118,7 +1186,7 @@ function AccountContent() {
     (Boolean(retOrderNumber) && !orderMatchesList);
 
   return (
-    <div className="mx-auto max-w-[1280px] px-4 pt-24 pb-20 sm:px-6 sm:pt-28 sm:pb-24 lg:px-10">
+    <div className="mx-auto max-w-[1280px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
       <div className="flex flex-col gap-4 border-b border-hairline pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <p className="text-xs font-medium text-ink-muted">My SLIDESOL</p>
@@ -1147,7 +1215,7 @@ function AccountContent() {
       </div>
 
       {/* Birthday 10% Privilege Banner */}
-      <div className="mt-6 flex flex-col gap-4 border border-hairline bg-beige/45 p-4 sm:p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-6 flex flex-col gap-4 border border-hairline bg-beige/45 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3 min-w-0">
           <Gift
             size={18}
@@ -1156,30 +1224,27 @@ function AccountContent() {
           />
           <div className="min-w-0">
             <p className="text-sm font-medium text-espresso tabular-nums">
-              My SLIDESOL 10% birthday privilege
+              10% birthday discount
             </p>
             <p className="mt-0.5 text-xs text-ink-secondary">
               {birthdayBenefit.code ? (
                 <>
-                  Your personal <span className="tabular-nums">10%</span> code
-                  is{" "}
+                  Your <span className="tabular-nums">10%</span> code is{" "}
                   <strong className="font-medium text-espresso uppercase tabular-nums break-all">
                     {birthdayBenefit.code}
                   </strong>
-                  {birthdayBenefit.used ? " (redeemed)" : " — apply at checkout"}
-                  .
+                  {birthdayBenefit.used ? " (used)" : " — use at checkout"}.
                 </>
               ) : birthdayBenefit.eligible ? (
                 <span className="tabular-nums">
-                  It is your birthday month. Claim your single-use 10% member
-                  discount code now.
+                  It is your birthday month. Claim your one-time 10% code now.
                 </span>
               ) : user.birthday?.month ? (
-                "Available to claim during your birthday month."
+                "Ready to claim in your birthday month."
               ) : (
                 <span className="tabular-nums">
-                  Add your birthday under Profile &amp; birthday to receive a
-                  10% privilege during your birthday month.
+                  Add your birthday in Profile to get 10% off during your
+                  birthday month.
                 </span>
               )}
             </p>
@@ -1221,12 +1286,12 @@ function AccountContent() {
         )}
       </div>
 
-      {/* Tabs with mobile horizontal scroll cue */}
-      <div className="relative mt-8 -mx-4 sm:mx-0">
+      {/* Architectural Underline Tab Bar */}
+      <div className="mt-8 -mx-6 sm:mx-0">
         <div
           role="tablist"
           aria-label="My SLIDESOL sections"
-          className="flex gap-2 overflow-x-auto border-b border-hairline px-4 pr-10 pb-4 sm:flex-wrap sm:px-0 sm:pr-0"
+          className="flex gap-6 sm:gap-8 overflow-x-auto border-b border-hairline px-6 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {accountTabs.map((item) => {
             const Icon = item.icon;
@@ -1243,10 +1308,10 @@ function AccountContent() {
                 aria-selected={active}
                 aria-controls={`panel-${item.id}`}
                 onClick={() => handleSelectTab(item.id)}
-                className={`inline-flex h-11 shrink-0 whitespace-nowrap items-center gap-2 px-4 text-xs font-medium border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee ${
+                className={`inline-flex h-12 shrink-0 whitespace-nowrap items-center gap-2 border-b-2 -mb-px px-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee ${
                   active
-                    ? "border-espresso bg-espresso text-alabaster"
-                    : "border-hairline bg-studio text-espresso hover:border-espresso"
+                    ? "border-espresso text-espresso"
+                    : "border-transparent text-ink-muted hover:text-espresso"
                 }`}
               >
                 <Icon size={16} strokeWidth={1.5} />
@@ -1255,10 +1320,6 @@ function AccountContent() {
             );
           })}
         </div>
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 right-0 bottom-4 w-8 bg-gradient-to-l from-alabaster to-transparent sm:hidden"
-        />
       </div>
 
       {/* Tab Body */}
@@ -1450,7 +1511,7 @@ function AccountContent() {
                   value={addrLabel}
                   onChange={(e) => setAddrLabel(e.target.value)}
                   placeholder="e.g. East Legon Home"
-                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                 />
               </div>
 
@@ -1465,7 +1526,7 @@ function AccountContent() {
                   id="addr-country"
                   value={addrCountry}
                   onChange={(e) => setAddrCountry(e.target.value)}
-                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                 >
                   {SUPPORTED_COUNTRIES.map((c) => (
                     <option key={c} value={c}>
@@ -1475,7 +1536,7 @@ function AccountContent() {
                 </select>
               </div>
 
-              {addrCountry === "Other International" && (
+              {isAddrOtherIntl && (
                 <div>
                   <label
                     htmlFor="addr-custom-country"
@@ -1488,14 +1549,22 @@ function AccountContent() {
                     type="text"
                     required
                     value={addrCustomCountry}
-                    onChange={(e) => setAddrCustomCountry(e.target.value)}
-                    placeholder="Enter destination country"
-                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val.trim().toLowerCase() === "ghana") {
+                        setAddrCountry("Ghana");
+                        setAddrCustomCountry("");
+                        return;
+                      }
+                      setAddrCustomCountry(val);
+                    }}
+                    placeholder="e.g. Switzerland, Japan"
+                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                   />
                 </div>
               )}
 
-              {addrCountry === "Ghana" && (
+              {isAddrGhana && (
                 <div>
                   <label
                     htmlFor="addr-region"
@@ -1507,7 +1576,7 @@ function AccountContent() {
                     id="addr-region"
                     value={addrRegion}
                     onChange={(e) => setAddrRegion(e.target.value)}
-                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                   >
                     {GHANA_REGIONS.map((r) => (
                       <option key={r} value={r}>
@@ -1532,11 +1601,11 @@ function AccountContent() {
                   value={addrCity}
                   onChange={(e) => setAddrCity(e.target.value)}
                   placeholder="East Legon, Osu, Kumasi..."
-                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                 />
               </div>
 
-              {addrCountry === "Ghana" ? (
+              {isAddrGhana ? (
                 <div>
                   <label
                     htmlFor="addr-landmark"
@@ -1551,7 +1620,7 @@ function AccountContent() {
                     value={addrLandmark}
                     onChange={(e) => setAddrLandmark(e.target.value)}
                     placeholder="e.g. Opposite A&C Mall · GD-112-8410"
-                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                   />
                 </div>
               ) : (
@@ -1570,7 +1639,7 @@ function AccountContent() {
                       value={addrStreet}
                       onChange={(e) => setAddrStreet(e.target.value)}
                       placeholder="24 Marylebone High Street, Flat 3"
-                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                     />
                   </div>
                   <div>
@@ -1587,7 +1656,7 @@ function AccountContent() {
                       value={addrPostal}
                       onChange={(e) => setAddrPostal(e.target.value)}
                       placeholder="W1U 4PQ"
-                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
+                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
                     />
                   </div>
                 </>
@@ -1665,7 +1734,7 @@ function AccountContent() {
                       <button
                         type="button"
                         onClick={() => handleRemoveSignedInWishlist(p._id)}
-                        className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-xs text-ink-muted hover:text-red-700 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee sm:min-h-9"
+                        className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-xs text-ink-muted hover:text-red-700 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee lg:min-h-9"
                       >
                         <Trash2 size={16} strokeWidth={1.5} />
                         <span>Remove</span>
@@ -1688,7 +1757,7 @@ function AccountContent() {
                 Request a return or exchange
               </h2>
               <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="ret-order-number"
                     className="block text-xs text-ink-muted"
@@ -1699,12 +1768,14 @@ function AccountContent() {
                     <button
                       type="button"
                       onClick={() => {
-                        setRetUseManualOrder((v) => !v);
-                        if (retUseManualOrder && orders[0]) {
-                          setRetOrderNumber(orders[0].orderNumber);
+                        if (showManualReturnInput) {
+                          setRetUseManualOrder(false);
+                          setRetOrderNumber(orders[0]?.orderNumber || "");
+                        } else {
+                          setRetUseManualOrder(true);
                         }
                       }}
-                      className="text-[11px] text-coffee hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
+                      className="inline-flex min-h-11 items-center text-xs text-coffee hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
                     >
                       {showManualReturnInput
                         ? "Select from my orders"
@@ -1721,7 +1792,7 @@ function AccountContent() {
                     value={retOrderNumber}
                     onChange={(e) => setRetOrderNumber(e.target.value)}
                     placeholder="SLD-2026-XXXX"
-                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm uppercase text-espresso tabular-nums focus:border-espresso focus:outline-none"
+                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm uppercase text-espresso tabular-nums focus:border-espresso focus:outline-none"
                   />
                 ) : (
                   <select
@@ -1729,7 +1800,7 @@ function AccountContent() {
                     required
                     value={retOrderNumber}
                     onChange={(e) => setRetOrderNumber(e.target.value)}
-                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
+                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
                   >
                     <option value="">Select an order</option>
                     {orders.map((o) => (
@@ -1756,7 +1827,7 @@ function AccountContent() {
                     onChange={(e) =>
                       setRetType(e.target.value as "Return" | "Exchange")
                     }
-                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                   >
                     <option value="Exchange">Size exchange</option>
                     <option value="Return">Return for refund</option>
@@ -1775,7 +1846,7 @@ function AccountContent() {
                       required
                       value={retRequestedSize}
                       onChange={(e) => setRetRequestedSize(e.target.value)}
-                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
+                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
                     >
                       <option value="">Select EU size</option>
                       {EU_SIZES.map((sz) => (
@@ -1801,8 +1872,8 @@ function AccountContent() {
                   rows={3}
                   value={retReason}
                   onChange={(e) => setRetReason(e.target.value)}
-                  placeholder="Describe fit feedback or reason for return..."
-                  className="w-full border border-hairline bg-alabaster p-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                  placeholder="Tell us why you need a return or size change..."
+                  className="w-full border border-hairline bg-alabaster p-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                 />
               </div>
 
@@ -1878,141 +1949,265 @@ function AccountContent() {
         )}
 
         {tab === "profile" && (
-          <form
-            onSubmit={handleProfileUpdate}
-            className="max-w-xl border border-hairline bg-studio p-5 sm:p-6 space-y-4"
-          >
-            <h2 className="font-serif text-xl sm:text-2xl text-espresso">
-              Profile &amp; birthday details
-            </h2>
-            <div>
-              <label
-                htmlFor="profile-full-name"
-                className="mb-1 block text-xs text-ink-muted"
-              >
-                Full name
-              </label>
-              <input
-                id="profile-full-name"
-                type="text"
-                required
-                value={profileName}
-                onChange={(e) => setProfileName(e.target.value)}
-                className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="profile-phone"
-                className="mb-1 block text-xs text-ink-muted"
-              >
-                Phone / WhatsApp
-              </label>
-              <input
-                id="profile-phone"
-                type="tel"
-                value={profilePhone}
-                onChange={(e) => setProfilePhone(e.target.value)}
-                placeholder="+233..."
-                className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="profile-bday-month"
-                    className="mb-1 block text-xs text-ink-muted tabular-nums"
-                  >
-                    Birthday month (10% annual privilege)
-                  </label>
-                  <select
-                    id="profile-bday-month"
-                    disabled={isBirthdayLocked}
-                    value={profileBdayMonth}
-                    onChange={(e) => {
-                      const nextMonth = e.target.value;
-                      setProfileBdayMonth(nextMonth);
-                      const limit = getDaysInMonth(nextMonth);
-                      if (profileBdayDay && Number(profileBdayDay) > limit) {
-                        setProfileBdayDay(String(limit));
-                      }
-                    }}
-                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    <option value="">Month</option>
-                    {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                      <option key={m} value={m}>
-                        {new Date(2026, m - 1, 1).toLocaleString("en-US", {
-                          month: "long",
-                        })}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label
-                    htmlFor="profile-bday-day"
-                    className="mb-1 block text-xs text-ink-muted"
-                  >
-                    Day
-                  </label>
-                  <input
-                    id="profile-bday-day"
-                    type="number"
-                    min={1}
-                    max={profileMaxDay}
-                    disabled={isBirthdayLocked}
-                    value={profileBdayDay}
-                    onChange={(e) => setProfileBdayDay(e.target.value)}
-                    placeholder={`1–${profileMaxDay}`}
-                    className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
-                  />
-                </div>
+          <div className="max-w-xl space-y-6">
+            <form
+              onSubmit={handleProfileUpdate}
+              className="border border-hairline bg-studio p-5 sm:p-6 space-y-4"
+            >
+              <h2 className="font-serif text-xl sm:text-2xl text-espresso">
+                Profile &amp; birthday
+              </h2>
+              <div>
+                <label
+                  htmlFor="profile-full-name"
+                  className="mb-1 block text-xs text-ink-muted"
+                >
+                  Full name
+                </label>
+                <input
+                  id="profile-full-name"
+                  type="text"
+                  required
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
+                />
               </div>
 
-              {isBirthdayLocked && (
-                <p className="mt-2 flex items-start gap-2 text-xs text-ink-muted">
-                  <Lock
-                    size={16}
-                    strokeWidth={1.5}
-                    className="mt-0.5 shrink-0 text-coffee"
-                  />
-                  <span>
-                    Your birthday is locked once saved. Contact{" "}
-                    <Link
-                      href="/client-services"
-                      className="text-coffee underline underline-offset-4 hover:text-espresso"
+              <div>
+                <label
+                  htmlFor="profile-phone"
+                  className="mb-1 block text-xs text-ink-muted"
+                >
+                  Phone / WhatsApp
+                </label>
+                <input
+                  id="profile-phone"
+                  type="tel"
+                  value={profilePhone}
+                  onChange={(e) => setProfilePhone(e.target.value)}
+                  placeholder="+233..."
+                  className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="profile-bday-month"
+                      className="mb-1 block text-xs text-ink-muted tabular-nums"
                     >
-                      SLIDESOL Client Services
-                    </Link>{" "}
-                    if you need an adjustment.
-                  </span>
+                      Birthday month (10% annual gift)
+                    </label>
+                    <select
+                      id="profile-bday-month"
+                      disabled={isBirthdayLocked}
+                      value={profileBdayMonth}
+                      onChange={(e) => {
+                        const nextMonth = e.target.value;
+                        setProfileBdayMonth(nextMonth);
+                        const limit = getDaysInMonth(nextMonth);
+                        if (profileBdayDay && Number(profileBdayDay) > limit) {
+                          setProfileBdayDay(String(limit));
+                        }
+                      }}
+                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                      <option value="">Month</option>
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                        <option key={m} value={m}>
+                          {new Date(2026, m - 1, 1).toLocaleString("en-US", {
+                            month: "long",
+                          })}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="profile-bday-day"
+                      className="mb-1 block text-xs text-ink-muted"
+                    >
+                      Day
+                    </label>
+                    <input
+                      id="profile-bday-day"
+                      type="number"
+                      min={1}
+                      max={profileMaxDay}
+                      disabled={isBirthdayLocked}
+                      value={profileBdayDay}
+                      onChange={(e) => setProfileBdayDay(e.target.value)}
+                      placeholder={`1–${profileMaxDay}`}
+                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                </div>
+
+                {isBirthdayLocked && (
+                  <p className="mt-2 flex items-start gap-2 text-xs text-ink-muted">
+                    <Lock
+                      size={16}
+                      strokeWidth={1.5}
+                      className="mt-0.5 shrink-0 text-coffee"
+                    />
+                    <span>
+                      Birthday is locked once saved. Contact{" "}
+                      <Link
+                        href="/client-services"
+                        className="text-coffee underline underline-offset-4 hover:text-espresso"
+                      >
+                        SLIDESOL Client Services
+                      </Link>{" "}
+                      to change it.
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              {profileError && (
+                <p role="alert" className="text-xs text-red-700">
+                  {profileError}
                 </p>
               )}
-            </div>
+              {profileNotice && (
+                <p role="status" className="text-xs text-coffee">
+                  {profileNotice}
+                </p>
+              )}
 
-            {profileError && (
-              <p role="alert" className="text-xs text-red-700">
-                {profileError}
-              </p>
-            )}
-            {profileNotice && (
-              <p role="status" className="text-xs text-coffee">
-                {profileNotice}
-              </p>
-            )}
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="h-11 w-full sm:w-auto bg-espresso px-6 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {savingProfile ? "Saving..." : "Save profile"}
+              </button>
+            </form>
 
-            <button
-              type="submit"
-              disabled={savingProfile}
-              className="h-11 w-full sm:w-auto bg-espresso px-6 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee disabled:opacity-60 disabled:cursor-not-allowed"
+            <section
+              aria-labelledby="data-privacy-heading"
+              className="border border-hairline bg-studio p-5 sm:p-6 space-y-4"
             >
-              {savingProfile ? "Saving..." : "Save profile"}
-            </button>
-          </form>
+              <div>
+                <h2
+                  id="data-privacy-heading"
+                  className="font-serif text-xl sm:text-2xl text-espresso"
+                >
+                  Data &amp; privacy
+                </h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                  Download a copy of your account data or anonymize your
+                  personal details under the Ghana Data Protection Act (Act 843)
+                  and GDPR. Read our{" "}
+                  <Link
+                    href="/legal/privacy-policy"
+                    className="text-coffee underline underline-offset-4 hover:text-espresso"
+                  >
+                    Privacy Policy
+                  </Link>{" "}
+                  for retention details.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                <button
+                  type="button"
+                  disabled={exportingData}
+                  onClick={handleDownloadMyData}
+                  className="inline-flex h-11 w-full sm:w-auto items-center justify-center gap-2 border border-espresso bg-alabaster px-4 text-xs font-medium text-espresso hover:bg-espresso hover:text-alabaster transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  <Download size={16} strokeWidth={1.5} />
+                  <span>
+                    {exportingData ? "Preparing file" : "Download my data"}
+                  </span>
+                </button>
+
+                {!showDeleteConfirm && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDeleteConfirm(true);
+                      setDeleteConfirmInput("");
+                      setPrivacyError("");
+                      setPrivacyNotice("");
+                    }}
+                    className="inline-flex h-11 w-full sm:w-auto items-center justify-center gap-2 border border-hairline bg-alabaster px-4 text-xs font-medium text-red-700 hover:border-red-700 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
+                  >
+                    <Trash2 size={16} strokeWidth={1.5} />
+                    <span>Delete my data</span>
+                  </button>
+                )}
+              </div>
+
+              {showDeleteConfirm && (
+                <form
+                  onSubmit={handleDeleteMyData}
+                  className="border-t border-hairline pt-4 space-y-3"
+                >
+                  <p className="text-xs leading-relaxed text-ink-secondary">
+                    This removes your name, phone, saved addresses, and email
+                    subscriptions from SLIDESOL. Anonymized order totals and
+                    order numbers remain stored for 6 years as required by Ghana
+                    tax law.
+                  </p>
+                  <div>
+                    <label
+                      htmlFor="delete-data-confirm"
+                      className="mb-1 block text-xs text-ink-muted"
+                    >
+                      Type DELETE to confirm
+                    </label>
+                    <input
+                      id="delete-data-confirm"
+                      type="text"
+                      required
+                      autoComplete="off"
+                      value={deleteConfirmInput}
+                      onChange={(e) => setDeleteConfirmInput(e.target.value)}
+                      placeholder="DELETE"
+                      className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <button
+                      type="submit"
+                      disabled={
+                        deletingData || deleteConfirmInput.trim() !== "DELETE"
+                      }
+                      className="inline-flex h-11 w-full sm:w-auto items-center justify-center border border-red-700 bg-red-700 px-4 text-xs font-medium text-alabaster hover:bg-red-800 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {deletingData ? "Anonymizing" : "Confirm data deletion"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingData}
+                      onClick={() => {
+                        setShowDeleteConfirm(false);
+                        setDeleteConfirmInput("");
+                        setPrivacyError("");
+                      }}
+                      className="inline-flex h-11 w-full sm:w-auto items-center justify-center border border-hairline bg-alabaster px-4 text-xs font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {privacyError && (
+                <p role="alert" className="text-xs text-red-700">
+                  {privacyError}
+                </p>
+              )}
+              {privacyNotice && (
+                <p role="status" className="text-xs text-coffee">
+                  {privacyNotice}
+                </p>
+              )}
+            </section>
+          </div>
         )}
       </div>
     </div>
@@ -2023,7 +2218,7 @@ export default function AccountPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-[1280px] px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24 text-sm text-ink-secondary">
+        <div className="mx-auto max-w-[1280px] px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24 lg:px-10 text-sm text-ink-secondary">
           Loading My SLIDESOL...
         </div>
       }

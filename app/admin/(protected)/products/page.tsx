@@ -12,11 +12,16 @@ import {
   CheckCircle2,
   Loader2,
   X,
+  Copy,
+  Check,
+  Share2,
+  Link2,
 } from "lucide-react";
 import { formatGHS } from "@/lib/currency";
+import { safeFetchJson } from "@/lib/http";
 import type { SerializedProduct } from "@/lib/catalog-service";
 
-const DEFAULT_SIZES = ["38", "39", "40", "41", "42", "43", "44"];
+const DEFAULT_SIZES = ["37", "38", "39", "40", "41", "42", "43", "44", "45"];
 const DEFAULT_SPEAKER_IMG = "/images/products/sld-001-speaker.jpg";
 const DEFAULT_SIDE_IMG = "/images/products/sld-001-side.jpg";
 const DEFAULT_TOP_IMG = "/images/products/sld-001-top.jpg";
@@ -96,13 +101,7 @@ function isAllowedPreviewImageSrc(value: string): boolean {
   }
 }
 
-function computeNextProductCode(
-  products: SerializedProduct[],
-  source: "mongodb" | "fallback"
-): string {
-  if (source !== "mongodb") {
-    return "SLD-001";
-  }
+function computeNextProductCode(products: SerializedProduct[]): string {
   let maxNumber = 0;
   for (const item of products) {
     const match = /^SLD-(\d+)$/i.exec((item.productCode || "").trim());
@@ -120,11 +119,30 @@ function computeNextProductCode(
   return `SLD-${String(maxNumber + 1).padStart(3, "0")}`;
 }
 
+function getProductLiveUrl(slug: string): string {
+  if (typeof window !== "undefined" && window.location.origin) {
+    return `${window.location.origin}/product/${slug}`;
+  }
+  return `/product/${slug}`;
+}
+
+function buildWhatsAppShareUrl(params: {
+  name: string;
+  productCode: string;
+  slug: string;
+  priceGHS?: number;
+}): string {
+  const url = getProductLiveUrl(params.slug);
+  const priceLine =
+    typeof params.priceGHS === "number" && params.priceGHS > 0
+      ? ` — ${formatGHS(params.priceGHS)}`
+      : "";
+  const text = `SLIDESOL ${params.productCode}: ${params.name}${priceLine}\nView and order: ${url}`;
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<SerializedProduct[]>([]);
-  const [catalogSource, setCatalogSource] = useState<"mongodb" | "fallback">(
-    "mongodb"
-  );
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
@@ -133,11 +151,18 @@ export default function AdminProductsPage() {
     productCode: string;
     name: string;
     slug: string;
+    priceGHS: number;
     action: "published" | "updated";
   } | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploadingSlot, setUploadingSlot] = useState<ImageSlotKey | null>(null);
+  const [urlOpenSlots, setUrlOpenSlots] = useState<Record<ImageSlotKey, boolean>>({
+    speaker: false,
+    side: false,
+    top: false,
+  });
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
   const [confirmDeleteSlug, setConfirmDeleteSlug] = useState<string | null>(
     null
   );
@@ -164,25 +189,45 @@ export default function AdminProductsPage() {
   const loadProducts = useCallback(async (options?: { silent?: boolean }) => {
     if (!options?.silent) setLoading(true);
     setError("");
-    try {
-      const res = await fetch("/api/products");
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Unable to load catalog products.");
-      } else {
-        setProducts(data.products || []);
-        setCatalogSource(data.source === "fallback" ? "fallback" : "mongodb");
-      }
-    } catch {
-      setError("Network error while loading products.");
-    } finally {
-      if (!options?.silent) setLoading(false);
+    const result = await safeFetchJson<{
+      products?: SerializedProduct[];
+      error?: string;
+    }>("/api/products");
+    if (!result.ok) {
+      setError(result.error || "Unable to load catalog products.");
+    } else {
+      setProducts(result.data?.products || []);
     }
+    if (!options?.silent) setLoading(false);
   }, []);
 
   useEffect(() => {
     loadProducts();
   }, [loadProducts]);
+
+  async function handleCopyProductLink(slug: string) {
+    const url = getProductLiveUrl(slug);
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = url;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+      }
+      setCopiedSlug(slug);
+      window.setTimeout(() => {
+        setCopiedSlug((prev) => (prev === slug ? null : prev));
+      }, 2000);
+    } catch {
+      setError("Could not copy link. Copy it from the live product page.");
+    }
+  }
 
   function resetForm(closeForm = false) {
     setEditingSlug(null);
@@ -196,6 +241,7 @@ export default function AdminProductsPage() {
     setSpeakerImg(DEFAULT_SPEAKER_IMG);
     setSideImg(DEFAULT_SIDE_IMG);
     setTopImg(DEFAULT_TOP_IMG);
+    setUrlOpenSlots({ speaker: false, side: false, top: false });
     setColorways([makeColorwayDraft(0)]);
     setIsNewArrival(true);
     setIsBestSeller(false);
@@ -215,7 +261,6 @@ export default function AdminProductsPage() {
   }
 
   function populateEdit(p: SerializedProduct) {
-    if (catalogSource !== "mongodb") return;
     setEditingSlug(p.slug);
     setProductCode(p.productCode);
     setName(p.name);
@@ -227,6 +272,7 @@ export default function AdminProductsPage() {
     setSpeakerImg(p.images.speaker);
     setSideImg(p.images.side);
     setTopImg(p.images.top);
+    setUrlOpenSlots({ speaker: false, side: false, top: false });
 
     const mappedColorways: ColorwayDraft[] =
       p.variants.length > 0
@@ -324,25 +370,21 @@ export default function AdminProductsPage() {
     if (uploadingSlot) return;
     setError("");
     setUploadingSlot(slotKey);
-    setMessage("Uploading portrait image via Cloudinary...");
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: formData });
-      const data = await res.json();
-      if (!res.ok) {
-        setMessage("");
-        setError(data.error || "Upload failed.");
-        return;
-      }
-      setter(data.url);
-      setMessage("Portrait image uploaded.");
-    } catch {
+    setMessage("Uploading portrait image...");
+    const formData = new FormData();
+    formData.append("file", file);
+    const result = await safeFetchJson<{ url?: string; error?: string }>(
+      "/api/upload",
+      { method: "POST", body: formData }
+    );
+    if (!result.ok || !result.data?.url) {
       setMessage("");
-      setError("Network error while uploading image.");
-    } finally {
-      setUploadingSlot(null);
+      setError(result.error || "Upload failed.");
+    } else {
+      setter(result.data.url);
+      setMessage("Portrait image uploaded.");
     }
+    setUploadingSlot(null);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -434,7 +476,7 @@ export default function AdminProductsPage() {
     setError("");
     setPublishedNotice(null);
 
-    const nextAutoCode = computeNextProductCode(products, catalogSource);
+    const nextAutoCode = computeNextProductCode(products);
     const payload = {
       ...(editingSlug && productCode.trim()
         ? { productCode: productCode.toUpperCase().trim() }
@@ -454,71 +496,68 @@ export default function AdminProductsPage() {
       flags: { isNewArrival, isBestSeller, isFeatured },
     };
 
-    try {
-      const wasEditing = Boolean(editingSlug);
-      const res = await fetch(
-        editingSlug ? `/api/products/${editingSlug}` : "/api/products",
-        {
-          method: editingSlug ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        }
+    const wasEditing = Boolean(editingSlug);
+    const result = await safeFetchJson<{
+      product?: {
+        slug?: string;
+        name?: string;
+        productCode?: string;
+        priceGHS?: number;
+      };
+      error?: string;
+    }>(editingSlug ? `/api/products/${editingSlug}` : "/api/products", {
+      method: editingSlug ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    if (!result.ok) {
+      setError(result.error || "Could not save slipper.");
+    } else {
+      const savedSlug = result.data?.product?.slug || editingSlug || "";
+      const savedName = result.data?.product?.name || payload.name;
+      const savedCode =
+        result.data?.product?.productCode || payload.productCode || nextAutoCode;
+      const savedPrice = result.data?.product?.priceGHS ?? payload.priceGHS;
+      setPublishedNotice({
+        productCode: savedCode,
+        name: savedName,
+        slug: savedSlug,
+        priceGHS: savedPrice,
+        action: wasEditing ? "updated" : "published",
+      });
+      setMessage(
+        wasEditing
+          ? "Slipper updated on the live storefront."
+          : "Slipper published to the live storefront."
       );
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Could not save slipper.");
-      } else {
-        const savedSlug = data.product?.slug || editingSlug || "";
-        const savedName = data.product?.name || payload.name;
-        const savedCode =
-          data.product?.productCode || payload.productCode || nextAutoCode;
-        setPublishedNotice({
-          productCode: savedCode,
-          name: savedName,
-          slug: savedSlug,
-          action: wasEditing ? "updated" : "published",
-        });
-        setMessage(
-          wasEditing
-            ? "Slipper updated on the live storefront."
-            : "Slipper published to the live storefront."
-        );
-        resetForm(true);
-        await loadProducts({ silent: true });
-      }
-    } catch {
-      setError("Network error while saving slipper.");
-    } finally {
-      setSaving(false);
+      resetForm(true);
+      await loadProducts({ silent: true });
     }
+    setSaving(false);
   }
 
   async function handleConfirmDelete(slug: string, slipperName: string) {
-    if (catalogSource !== "mongodb" || deletingSlug) return;
+    if (deletingSlug) return;
     setDeletingSlug(slug);
     setError("");
     setMessage("");
     setPublishedNotice(null);
-    try {
-      const res = await fetch(`/api/products/${slug}`, { method: "DELETE" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Could not delete product.");
-      } else {
-        if (editingSlug === slug) {
-          resetForm(true);
-        }
-        setConfirmDeleteSlug(null);
-        setMessage(
-          `${slipperName} removed from catalog and live storefront.`
-        );
-        await loadProducts({ silent: true });
+    const result = await safeFetchJson<{ error?: string }>(
+      `/api/products/${slug}`,
+      { method: "DELETE" }
+    );
+    if (!result.ok) {
+      setError(result.error || "Could not delete product.");
+    } else {
+      if (editingSlug === slug) {
+        resetForm(true);
       }
-    } catch {
-      setError("Network error while deleting product.");
-    } finally {
-      setDeletingSlug(null);
+      setConfirmDeleteSlug(null);
+      setMessage(`${slipperName} removed from catalog and live storefront.`);
+      await loadProducts({ silent: true });
     }
+    setDeletingSlug(null);
   }
 
   const imageSlots: {
@@ -561,7 +600,7 @@ export default function AdminProductsPage() {
             <button
               type="button"
               onClick={() => resetForm(true)}
-              className={`h-10 rounded-[4px] border border-hairline bg-studio px-4 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 ${FOCUS_RING}`}
+              className={`h-11 rounded-[4px] border border-hairline bg-studio px-4 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 lg:h-9 ${FOCUS_RING}`}
             >
               Cancel edit
             </button>
@@ -569,7 +608,7 @@ export default function AdminProductsPage() {
           <button
             type="button"
             onClick={openNewSlipperForm}
-            className={`inline-flex h-10 items-center gap-1.5 rounded-[4px] px-4 text-xs font-medium transition-colors duration-150 ${FOCUS_RING} ${
+            className={`inline-flex h-11 items-center gap-1.5 rounded-[4px] px-4 text-xs font-medium transition-colors duration-150 lg:h-9 ${FOCUS_RING} ${
               formOpen && !editingSlug
                 ? "border border-hairline bg-studio text-espresso hover:border-espresso"
                 : "bg-espresso text-alabaster hover:bg-coffee"
@@ -589,23 +628,6 @@ export default function AdminProductsPage() {
           </button>
         </div>
       </div>
-
-      {/* Sample Fallback Preview Notice */}
-      {!loading && catalogSource !== "mongodb" && (
-        <div
-          role="status"
-          className="rounded-[6px] border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900"
-        >
-          <p className="font-medium">
-            Showing sample preview catalog (no live MongoDB products yet)
-          </p>
-          <p className="mt-0.5 text-amber-800">
-            These preview slippers cannot be edited or deleted. Select &quot;Add
-            new slipper&quot; to publish your first live product starting at{" "}
-            <span className="font-medium uppercase tabular-nums">SLD-001</span>.
-          </p>
-        </div>
-      )}
 
       {/* Instant Storefront Publish Confirmation */}
       {publishedNotice && (
@@ -636,15 +658,48 @@ export default function AdminProductsPage() {
             </div>
           </div>
           {publishedNotice.slug && (
-            <Link
-              href={`/product/${publishedNotice.slug}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[4px] bg-espresso px-3.5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 ${FOCUS_RING}`}
-            >
-              <span>View live</span>
-              <ExternalLink size={16} strokeWidth={1.5} />
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={buildWhatsAppShareUrl({
+                  name: publishedNotice.name,
+                  productCode: publishedNotice.productCode,
+                  slug: publishedNotice.slug,
+                  priceGHS: publishedNotice.priceGHS,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 lg:h-9 ${FOCUS_RING}`}
+              >
+                <Share2 size={16} strokeWidth={1.5} />
+                <span>Share to WhatsApp</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => handleCopyProductLink(publishedNotice.slug)}
+                className={`inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 lg:h-9 ${FOCUS_RING}`}
+              >
+                {copiedSlug === publishedNotice.slug ? (
+                  <>
+                    <Check size={16} strokeWidth={1.5} className="text-coffee" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy size={16} strokeWidth={1.5} />
+                    <span>Copy link</span>
+                  </>
+                )}
+              </button>
+              <Link
+                href={`/product/${publishedNotice.slug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-[4px] bg-espresso px-3.5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 lg:h-9 ${FOCUS_RING}`}
+              >
+                <span>View live</span>
+                <ExternalLink size={16} strokeWidth={1.5} />
+              </Link>
+            </div>
           )}
         </div>
       )}
@@ -715,7 +770,7 @@ export default function AdminProductsPage() {
                   value={productCode}
                   onChange={(e) => setProductCode(e.target.value)}
                   placeholder="SLD-007"
-                  className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm uppercase tabular-nums text-espresso focus:border-espresso ${FOCUS_RING}`}
+                  className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm uppercase tabular-nums text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
                 />
               ) : (
                 <input
@@ -723,8 +778,8 @@ export default function AdminProductsPage() {
                   type="text"
                   readOnly
                   aria-describedby="product-code-auto-hint"
-                  value={computeNextProductCode(products, catalogSource)}
-                  className={`h-10 w-full cursor-default rounded-[4px] border border-hairline bg-beige/40 px-3 text-sm uppercase tabular-nums text-ink-secondary ${FOCUS_RING}`}
+                  value={computeNextProductCode(products)}
+                  className={`h-11 w-full cursor-default rounded-[4px] border border-hairline bg-beige/40 px-3 text-sm uppercase tabular-nums text-ink-secondary lg:h-10 ${FOCUS_RING}`}
                 />
               )}
               {!editingSlug && (
@@ -750,7 +805,7 @@ export default function AdminProductsPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Labadi Suede Slipper"
-                className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso ${FOCUS_RING}`}
+                className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
               />
             </div>
 
@@ -767,7 +822,7 @@ export default function AdminProductsPage() {
                 required
                 value={collectionName}
                 onChange={(e) => setCollectionName(e.target.value)}
-                className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso ${FOCUS_RING}`}
+                className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
               />
             </div>
 
@@ -784,7 +839,7 @@ export default function AdminProductsPage() {
                 onChange={(e) =>
                   setCategory(e.target.value as "Men" | "Women" | "Unisex")
                 }
-                className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso ${FOCUS_RING}`}
+                className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
               >
                 <option value="Unisex">Unisex</option>
                 <option value="Women">Women</option>
@@ -813,11 +868,11 @@ export default function AdminProductsPage() {
                     setPriceGHSDraft(String(Math.max(50, Math.round(parsed))));
                   }
                 }}
-                className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm tabular-nums text-espresso focus:border-espresso ${FOCUS_RING}`}
+                className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm tabular-nums text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
               />
             </div>
 
-            <div className="sm:col-span-2 lg:col-span-3">
+            <div className="lg:col-span-3">
               <label
                 htmlFor="product-style"
                 className="mb-1 block text-xs text-ink-muted"
@@ -831,7 +886,7 @@ export default function AdminProductsPage() {
                 value={style}
                 onChange={(e) => setStyle(e.target.value)}
                 placeholder="Leather Slipper, Platform Slide..."
-                className={`h-10 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso ${FOCUS_RING}`}
+                className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
               />
             </div>
           </div>
@@ -853,95 +908,124 @@ export default function AdminProductsPage() {
             />
           </div>
 
-          {/* 3:4 Portrait Image Inputs + Preview + Cloudinary Upload */}
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+          {/* 3:4 Portrait Image Inputs — Tap-to-Upload Frame First, Quiet Paste URL Toggle */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {imageSlots.map((slot) => {
               const inputId = `product-img-${slot.key}`;
               const isUploading = uploadingSlot === slot.key;
               const canPreview = isAllowedPreviewImageSrc(slot.value);
+              const hasInvalidUrl = Boolean(slot.value.trim()) && !canPreview;
+              const isUrlOpen = urlOpenSlots[slot.key] || hasInvalidUrl;
+
               return (
                 <div
                   key={slot.key}
-                  className="flex min-w-0 items-start gap-3 rounded-[4px] border border-hairline bg-alabaster/50 p-3"
+                  className="flex min-w-0 flex-col gap-2.5 rounded-[4px] border border-hairline bg-alabaster/50 p-3"
                 >
-                  <div className="relative aspect-[3/4] w-14 shrink-0 overflow-hidden rounded-[2px] border border-hairline bg-studio">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-espresso">
+                      {slot.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setUrlOpenSlots((prev) => ({
+                          ...prev,
+                          [slot.key]: !prev[slot.key],
+                        }))
+                      }
+                      className={`inline-flex min-h-8 items-center gap-1 rounded-[4px] px-1.5 text-[11px] text-ink-muted hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                    >
+                      <Link2 size={16} strokeWidth={1.5} />
+                      <span>{isUrlOpen ? "Hide URL" : "Paste URL"}</span>
+                    </button>
+                  </div>
+
+                  <label
+                    className={`group relative block aspect-[3/4] w-full overflow-hidden rounded-[4px] border bg-studio transition-colors duration-150 focus-within:ring-2 focus-within:ring-coffee/40 ${
+                      hasInvalidUrl
+                        ? "border-red-400"
+                        : "border-hairline hover:border-coffee"
+                    } ${uploadingSlot ? "cursor-not-allowed opacity-70" : "cursor-pointer"}`}
+                  >
                     {canPreview ? (
                       <Image
                         src={slot.value.trim()}
                         alt={`${name || "Slipper"} ${slot.label.toLowerCase()}`}
                         fill
-                        sizes="56px"
+                        sizes="(max-width: 640px) 100vw, 240px"
                         className="object-cover"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center px-1 text-center text-[11px] text-ink-muted">
-                        3:4
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-3 text-center text-xs text-ink-muted">
+                        <Upload size={18} strokeWidth={1.5} />
+                        <span>Tap to upload 3:4 photo</span>
                       </div>
                     )}
-                  </div>
 
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <label
-                      htmlFor={inputId}
-                      className="block text-xs font-medium text-ink-muted"
-                    >
-                      {slot.label}
-                    </label>
-                    <input
-                      id={inputId}
-                      type="text"
-                      required
-                      value={slot.value}
-                      onChange={(e) => slot.setter(e.target.value)}
-                      placeholder="https://res.cloudinary.com/... or /images/..."
-                      className={`h-10 w-full min-w-0 rounded-[4px] border bg-studio px-2.5 text-xs text-espresso focus:border-espresso ${FOCUS_RING} ${
-                        slot.value.trim() && !canPreview
-                          ? "border-red-400"
-                          : "border-hairline"
-                      }`}
-                    />
-                    {slot.value.trim() && !canPreview && (
-                      <p className="text-[11px] text-red-700">
-                        Use a Cloudinary URL (https://res.cloudinary.com/...) or
-                        a built-in /images/... path.
-                      </p>
-                    )}
-                    <label
-                      className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-coffee transition-colors duration-150 focus-within:ring-2 focus-within:ring-coffee/40 ${
-                        uploadingSlot
-                          ? "cursor-not-allowed opacity-60"
-                          : "cursor-pointer hover:border-coffee"
-                      }`}
-                    >
+                    <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 border-t border-hairline bg-studio/95 px-2.5 py-2 text-xs font-medium text-espresso transition-colors duration-150 group-hover:text-coffee">
                       {isUploading ? (
                         <Loader2
                           size={16}
                           strokeWidth={1.5}
-                          className="shrink-0 animate-spin"
+                          className="shrink-0 animate-spin text-coffee"
                         />
                       ) : (
                         <Upload
                           size={16}
                           strokeWidth={1.5}
-                          className="shrink-0"
+                          className="shrink-0 text-coffee"
                         />
                       )}
                       <span className="truncate">
-                        {isUploading ? "Uploading..." : "Upload via Cloudinary"}
+                        {isUploading
+                          ? "Uploading..."
+                          : canPreview
+                            ? "Tap to replace photo"
+                            : "Tap to upload"}
                       </span>
+                    </div>
+
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={Boolean(uploadingSlot)}
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleUpload(slot.key, f, slot.setter);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+
+                  {isUrlOpen && (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={inputId}
+                        className="block text-[11px] text-ink-muted"
+                      >
+                        Image URL
+                      </label>
                       <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        disabled={Boolean(uploadingSlot)}
-                        className="sr-only"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) handleUpload(slot.key, f, slot.setter);
-                          e.target.value = "";
-                        }}
+                        id={inputId}
+                        type="text"
+                        required
+                        value={slot.value}
+                        onChange={(e) => slot.setter(e.target.value)}
+                        placeholder="https://res.cloudinary.com/... or /images/..."
+                        className={`h-11 w-full min-w-0 rounded-[4px] border bg-studio px-2.5 text-xs text-espresso focus:border-espresso lg:h-9 ${FOCUS_RING} ${
+                          hasInvalidUrl ? "border-red-400" : "border-hairline"
+                        }`}
                       />
-                    </label>
-                  </div>
+                      {hasInvalidUrl && (
+                        <p className="text-[11px] text-red-700">
+                          Use a Cloudinary URL (https://res.cloudinary.com/...)
+                          or a built-in /images/... path.
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -961,7 +1045,7 @@ export default function AdminProductsPage() {
               <button
                 type="button"
                 onClick={addColorway}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-espresso bg-studio px-3 text-xs font-medium text-espresso hover:bg-espresso hover:text-alabaster transition-colors duration-150 ${FOCUS_RING}`}
+                className={`inline-flex h-11 items-center gap-1.5 rounded-[4px] border border-espresso bg-studio px-3 text-xs font-medium text-espresso hover:bg-espresso hover:text-alabaster transition-colors duration-150 lg:h-9 ${FOCUS_RING}`}
               >
                 <Plus size={16} strokeWidth={1.5} />
                 <span>Add colorway</span>
@@ -989,7 +1073,7 @@ export default function AdminProductsPage() {
                       <button
                         type="button"
                         onClick={() => removeColorway(cw.id)}
-                        className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-2.5 text-[11px] font-medium text-ink-muted hover:border-red-300 hover:text-red-700 transition-colors duration-150 ${FOCUS_RING}`}
+                        className={`inline-flex h-11 items-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-ink-muted hover:border-red-300 hover:text-red-700 transition-colors duration-150 lg:h-8 lg:px-2.5 lg:text-[11px] ${FOCUS_RING}`}
                       >
                         <Trash2 size={16} strokeWidth={1.5} />
                         <span>Remove colorway</span>
@@ -1018,7 +1102,7 @@ export default function AdminProductsPage() {
                           )
                         }
                         placeholder="Coffee Brown, Espresso Black..."
-                        className={`h-10 w-full rounded-[4px] border border-hairline bg-studio px-3 text-sm text-espresso focus:border-espresso ${FOCUS_RING}`}
+                        className={`h-11 w-full rounded-[4px] border border-hairline bg-studio px-3 text-sm text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
                       />
                     </div>
 
@@ -1045,7 +1129,7 @@ export default function AdminProductsPage() {
                               e.target.value
                             )
                           }
-                          className={`h-10 w-12 shrink-0 cursor-pointer rounded-[4px] border border-hairline bg-studio p-1 ${FOCUS_RING}`}
+                          className={`h-11 w-12 shrink-0 cursor-pointer rounded-[4px] border border-hairline bg-studio p-1 lg:h-10 ${FOCUS_RING}`}
                         />
                         <input
                           id={`cw-hex-${cw.id}`}
@@ -1058,7 +1142,7 @@ export default function AdminProductsPage() {
                               e.target.value
                             )
                           }
-                          className={`h-10 min-w-0 flex-1 rounded-[4px] border border-hairline bg-studio px-3 text-sm tabular-nums text-espresso focus:border-espresso ${FOCUS_RING}`}
+                          className={`h-11 min-w-0 flex-1 rounded-[4px] border border-hairline bg-studio px-3 text-sm tabular-nums text-espresso focus:border-espresso lg:h-10 ${FOCUS_RING}`}
                         />
                       </div>
                     </div>
@@ -1068,7 +1152,7 @@ export default function AdminProductsPage() {
                     <p className="mb-2 text-[11px] text-ink-muted">
                       Stock per EU size
                     </p>
-                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-7">
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-9">
                       {Object.entries(cw.sizeStocks).map(([sz, countDraft]) => {
                         const sizeInputId = `cw-${cw.id}-eu-${sz}`;
                         return (
@@ -1112,40 +1196,40 @@ export default function AdminProductsPage() {
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
             <label
               htmlFor="flag-new-arrival"
-              className="inline-flex min-h-[36px] cursor-pointer items-center gap-2"
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 lg:min-h-9"
             >
               <input
                 id="flag-new-arrival"
                 type="checkbox"
                 checked={isNewArrival}
                 onChange={(e) => setIsNewArrival(e.target.checked)}
-                className={`h-4 w-4 accent-coffee ${FOCUS_RING}`}
+                className={`h-4 w-4 shrink-0 accent-coffee ${FOCUS_RING}`}
               />
               <span>New arrival</span>
             </label>
             <label
               htmlFor="flag-best-seller"
-              className="inline-flex min-h-[36px] cursor-pointer items-center gap-2"
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 lg:min-h-9"
             >
               <input
                 id="flag-best-seller"
                 type="checkbox"
                 checked={isBestSeller}
                 onChange={(e) => setIsBestSeller(e.target.checked)}
-                className={`h-4 w-4 accent-coffee ${FOCUS_RING}`}
+                className={`h-4 w-4 shrink-0 accent-coffee ${FOCUS_RING}`}
               />
               <span>Best seller</span>
             </label>
             <label
               htmlFor="flag-featured"
-              className="inline-flex min-h-[36px] cursor-pointer items-center gap-2"
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 lg:min-h-9"
             >
               <input
                 id="flag-featured"
                 type="checkbox"
                 checked={isFeatured}
                 onChange={(e) => setIsFeatured(e.target.checked)}
-                className={`h-4 w-4 accent-coffee ${FOCUS_RING}`}
+                className={`h-4 w-4 shrink-0 accent-coffee ${FOCUS_RING}`}
               />
               <span>Featured</span>
             </label>
@@ -1155,7 +1239,7 @@ export default function AdminProductsPage() {
             <button
               type="submit"
               disabled={saving || Boolean(uploadingSlot)}
-              className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-[4px] bg-espresso px-5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 sm:h-10 sm:w-auto ${FOCUS_RING}`}
+              className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-[4px] bg-espresso px-5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 sm:w-auto lg:h-9 ${FOCUS_RING}`}
             >
               <Plus size={16} strokeWidth={1.5} />
               <span>
@@ -1169,7 +1253,7 @@ export default function AdminProductsPage() {
             <button
               type="button"
               onClick={() => resetForm(true)}
-              className={`inline-flex h-11 w-full items-center justify-center rounded-[4px] border border-hairline bg-studio px-4 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 sm:h-10 sm:w-auto ${FOCUS_RING}`}
+              className={`inline-flex h-11 w-full items-center justify-center rounded-[4px] border border-hairline bg-studio px-4 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 sm:w-auto lg:h-9 ${FOCUS_RING}`}
             >
               {editingSlug ? "Cancel edit" : "Cancel"}
             </button>
@@ -1195,169 +1279,376 @@ export default function AdminProductsPage() {
             to publish the first model.
           </p>
         ) : (
-          <div className="-mx-4 mt-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-            <table className="w-full min-w-[600px] text-left text-xs tabular-nums">
-              <thead>
-                <tr className="border-b border-hairline text-ink-muted">
-                  <th className="whitespace-nowrap py-2.5 pr-3 font-medium">
-                    Model
-                  </th>
-                  <th className="whitespace-nowrap py-2.5 pr-3 font-medium">
-                    Code
-                  </th>
-                  <th className="whitespace-nowrap py-2.5 pr-3 font-medium">
-                    Category
-                  </th>
-                  <th className="whitespace-nowrap py-2.5 pr-3 text-right font-medium">
-                    Price
-                  </th>
-                  <th className="whitespace-nowrap py-2.5 pr-3 text-right font-medium">
-                    Stock
-                  </th>
-                  <th className="whitespace-nowrap py-2.5 text-right font-medium">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-hairline">
-                {products.map((p) => {
-                  const totalStock = p.variants.reduce(
-                    (s, v) => s + v.sizes.reduce((ss, sz) => ss + sz.stock, 0),
-                    0
-                  );
-                  const isConfirmingDelete =
-                    catalogSource === "mongodb" && confirmDeleteSlug === p.slug;
-                  const isDeleting = deletingSlug === p.slug;
-                  const isFallbackItem = catalogSource !== "mongodb";
-                  const safeSpeakerSrc = isAllowedPreviewImageSrc(
-                    p.images.speaker
-                  )
-                    ? p.images.speaker.trim()
-                    : DEFAULT_SPEAKER_IMG;
-                  return (
-                    <tr key={p._id || p.productCode} className="hover:bg-alabaster">
-                      <td className="py-3 pr-3">
-                        <div className="flex items-center gap-3">
-                          <div className="relative h-12 w-9 shrink-0 border border-hairline bg-studio">
-                            <Image
-                              src={safeSpeakerSrc}
-                              alt={p.name}
-                              fill
-                              sizes="36px"
-                              className="object-cover"
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-espresso">
-                              {p.name}
-                            </p>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
-                              <span>{p.collectionName}</span>
-                              <span>·</span>
-                              <span className="inline-flex items-center gap-1">
-                                {p.variants.map((v, vIdx) => (
-                                  <span
-                                    key={`${v.colorName}-${vIdx}`}
-                                    title={v.colorName}
-                                    style={{ backgroundColor: v.colorHex }}
-                                    className="inline-block h-2.5 w-2.5 border border-hairline"
-                                  />
-                                ))}
-                                <span>
-                                  {p.variants.length}{" "}
-                                  {p.variants.length === 1
-                                    ? "colorway"
-                                    : "colorways"}
+          <>
+            {/* Mobile Stacked Product Cards */}
+            <div className="mt-4 space-y-3 md:hidden">
+              {products.map((p) => {
+                const totalStock = p.variants.reduce(
+                  (s, v) => s + v.sizes.reduce((ss, sz) => ss + sz.stock, 0),
+                  0
+                );
+                const isConfirmingDelete = confirmDeleteSlug === p.slug;
+                const isDeleting = deletingSlug === p.slug;
+                const isCopied = copiedSlug === p.slug;
+                const safeSpeakerSrc = isAllowedPreviewImageSrc(p.images.speaker)
+                  ? p.images.speaker.trim()
+                  : DEFAULT_SPEAKER_IMG;
+
+                return (
+                  <div
+                    key={p._id || p.productCode}
+                    className="space-y-3 rounded-[6px] border border-hairline bg-alabaster/40 p-3.5"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="relative h-16 w-12 shrink-0 overflow-hidden rounded-[2px] border border-hairline bg-studio">
+                        <Image
+                          src={safeSpeakerSrc}
+                          alt={p.name}
+                          fill
+                          sizes="48px"
+                          className="object-cover"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-[11px] font-medium uppercase text-ink-muted tabular-nums">
+                            {p.productCode}
+                          </p>
+                          <p className="shrink-0 text-sm font-medium text-espresso tabular-nums">
+                            {formatGHS(p.priceGHS)}
+                          </p>
+                        </div>
+                        <p className="mt-0.5 truncate text-sm font-medium text-espresso">
+                          {p.name}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-secondary tabular-nums">
+                          <span>{p.category}</span>
+                          <span>·</span>
+                          <span>{totalStock} in stock</span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1">
+                            {p.variants.map((v, vIdx) => (
+                              <span
+                                key={`${v.colorName}-${vIdx}`}
+                                title={v.colorName}
+                                style={{ backgroundColor: v.colorHex }}
+                                className="inline-block h-2.5 w-2.5 border border-hairline"
+                              />
+                            ))}
+                            <span>
+                              {p.variants.length}{" "}
+                              {p.variants.length === 1
+                                ? "colorway"
+                                : "colorways"}
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {isConfirmingDelete ? (
+                      <div className="flex items-center justify-between gap-2 border-t border-hairline pt-3">
+                        <span className="text-xs font-medium text-red-800">
+                          Delete {p.productCode}?
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => handleConfirmDelete(p.slug, p.name)}
+                            className={`inline-flex h-11 items-center rounded-[4px] border border-red-300 bg-red-50 px-3.5 text-xs font-medium text-red-800 hover:bg-red-100 transition-colors duration-150 disabled:opacity-60 ${FOCUS_RING}`}
+                          >
+                            {isDeleting ? "Deleting..." : "Confirm"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => setConfirmDeleteSlug(null)}
+                            className={`inline-flex h-11 items-center rounded-[4px] border border-hairline bg-studio px-3.5 text-xs font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2 border-t border-hairline pt-3">
+                        <a
+                          href={buildWhatsAppShareUrl({
+                            name: p.name,
+                            productCode: p.productCode,
+                            slug: p.slug,
+                            priceGHS: p.priceGHS,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`inline-flex h-11 items-center justify-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                        >
+                          <Share2 size={16} strokeWidth={1.5} />
+                          <span>Share to WhatsApp</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyProductLink(p.slug)}
+                          className={`inline-flex h-11 items-center justify-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                        >
+                          {isCopied ? (
+                            <>
+                              <Check
+                                size={16}
+                                strokeWidth={1.5}
+                                className="text-coffee"
+                              />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={16} strokeWidth={1.5} />
+                              <span>Copy link</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => populateEdit(p)}
+                          className={`inline-flex h-11 items-center justify-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                        >
+                          <Edit3 size={16} strokeWidth={1.5} />
+                          <span>Edit</span>
+                        </button>
+                        <div className="flex items-center gap-2">
+                          <Link
+                            href={`/product/${p.slug}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`View ${p.name} live`}
+                            className={`inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-2.5 text-xs font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                          >
+                            <ExternalLink size={16} strokeWidth={1.5} />
+                            <span>Live</span>
+                          </Link>
+                          <button
+                            type="button"
+                            disabled={Boolean(deletingSlug)}
+                            onClick={() => setConfirmDeleteSlug(p.slug)}
+                            aria-label={`Delete ${p.name}`}
+                            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[4px] border border-hairline bg-studio text-ink-muted hover:border-red-300 hover:text-red-700 transition-colors duration-150 disabled:opacity-40 ${FOCUS_RING}`}
+                          >
+                            <Trash2 size={16} strokeWidth={1.5} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Product Table */}
+            <div className="mt-4 hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[680px] text-left text-xs tabular-nums">
+                <thead>
+                  <tr className="border-b border-hairline text-ink-muted">
+                    <th className="whitespace-nowrap py-2.5 pr-3 font-medium">
+                      Model
+                    </th>
+                    <th className="whitespace-nowrap py-2.5 pr-3 font-medium">
+                      Code
+                    </th>
+                    <th className="whitespace-nowrap py-2.5 pr-3 font-medium">
+                      Category
+                    </th>
+                    <th className="whitespace-nowrap py-2.5 pr-3 text-right font-medium">
+                      Price
+                    </th>
+                    <th className="whitespace-nowrap py-2.5 pr-3 text-right font-medium">
+                      Stock
+                    </th>
+                    <th className="whitespace-nowrap py-2.5 text-right font-medium">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline">
+                  {products.map((p) => {
+                    const totalStock = p.variants.reduce(
+                      (s, v) =>
+                        s + v.sizes.reduce((ss, sz) => ss + sz.stock, 0),
+                      0
+                    );
+                    const isConfirmingDelete = confirmDeleteSlug === p.slug;
+                    const isDeleting = deletingSlug === p.slug;
+                    const isCopied = copiedSlug === p.slug;
+                    const safeSpeakerSrc = isAllowedPreviewImageSrc(
+                      p.images.speaker
+                    )
+                      ? p.images.speaker.trim()
+                      : DEFAULT_SPEAKER_IMG;
+                    return (
+                      <tr
+                        key={p._id || p.productCode}
+                        className="hover:bg-alabaster"
+                      >
+                        <td className="py-3 pr-3">
+                          <div className="flex items-center gap-3">
+                            <div className="relative h-12 w-9 shrink-0 border border-hairline bg-studio">
+                              <Image
+                                src={safeSpeakerSrc}
+                                alt={p.name}
+                                fill
+                                sizes="36px"
+                                className="object-cover"
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="max-w-[180px] truncate font-medium text-espresso">
+                                {p.name}
+                              </p>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                                <span>{p.collectionName}</span>
+                                <span>·</span>
+                                <span className="inline-flex items-center gap-1">
+                                  {p.variants.map((v, vIdx) => (
+                                    <span
+                                      key={`${v.colorName}-${vIdx}`}
+                                      title={v.colorName}
+                                      style={{ backgroundColor: v.colorHex }}
+                                      className="inline-block h-2.5 w-2.5 border border-hairline"
+                                    />
+                                  ))}
+                                  <span>
+                                    {p.variants.length}{" "}
+                                    {p.variants.length === 1
+                                      ? "colorway"
+                                      : "colorways"}
+                                  </span>
                                 </span>
-                              </span>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap py-3 pr-3 font-medium uppercase text-ink-secondary">
-                        {p.productCode}
-                      </td>
-                      <td className="whitespace-nowrap py-3 pr-3 text-ink-secondary">
-                        {p.category}
-                      </td>
-                      <td className="whitespace-nowrap py-3 pr-3 text-right font-medium text-espresso">
-                        {formatGHS(p.priceGHS)}
-                      </td>
-                      <td className="whitespace-nowrap py-3 pr-3 text-right text-espresso">
-                        {totalStock}
-                      </td>
-                      <td className="whitespace-nowrap py-3 text-right">
-                        {isConfirmingDelete ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <span className="text-[11px] text-red-800">
-                              Delete {p.productCode}?
-                            </span>
-                            <button
-                              type="button"
-                              disabled={isDeleting}
-                              onClick={() => handleConfirmDelete(p.slug, p.name)}
-                              className={`inline-flex h-8 items-center rounded-[4px] border border-red-300 bg-red-50 px-2.5 text-[11px] font-medium text-red-800 hover:bg-red-100 transition-colors duration-150 disabled:opacity-60 ${FOCUS_RING}`}
-                            >
-                              {isDeleting ? "Deleting..." : "Confirm"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isDeleting}
-                              onClick={() => setConfirmDeleteSlug(null)}
-                              className={`inline-flex h-8 items-center rounded-[4px] border border-hairline bg-studio px-2.5 text-[11px] font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="inline-flex items-center gap-1.5">
-                            <Link
-                              href={`/product/${p.slug}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label={`View ${p.name} live`}
-                              className={`inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-hairline px-2.5 text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
-                            >
-                              <ExternalLink size={16} strokeWidth={1.5} />
-                              <span className="hidden xl:inline">View live</span>
-                            </Link>
-                            <button
-                              type="button"
-                              disabled={isFallbackItem}
-                              title={
-                                isFallbackItem
-                                  ? "Sample preview items cannot be edited until live products exist in MongoDB."
-                                  : undefined
-                              }
-                              onClick={() => populateEdit(p)}
-                              className={`inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-hairline px-2.5 text-espresso hover:border-espresso transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
-                            >
-                              <Edit3 size={16} strokeWidth={1.5} />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isFallbackItem || Boolean(deletingSlug)}
-                              title={
-                                isFallbackItem
-                                  ? "Sample preview items cannot be deleted."
-                                  : undefined
-                              }
-                              onClick={() => setConfirmDeleteSlug(p.slug)}
-                              aria-label={`Delete ${p.name}`}
-                              className={`inline-flex h-9 w-9 items-center justify-center rounded-[4px] border border-hairline text-ink-muted hover:border-red-300 hover:text-red-700 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
-                            >
-                              <Trash2 size={16} strokeWidth={1.5} />
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-3 font-medium uppercase text-ink-secondary">
+                          {p.productCode}
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-3 text-ink-secondary">
+                          {p.category}
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-3 text-right font-medium text-espresso">
+                          {formatGHS(p.priceGHS)}
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-3 text-right text-espresso">
+                          {totalStock}
+                        </td>
+                        <td className="whitespace-nowrap py-3 text-right">
+                          {isConfirmingDelete ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className="text-[11px] font-medium text-red-800">
+                                Delete?
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Confirm delete ${p.productCode}`}
+                                disabled={isDeleting}
+                                onClick={() =>
+                                  handleConfirmDelete(p.slug, p.name)
+                                }
+                                className={`inline-flex h-11 items-center rounded-[4px] border border-red-300 bg-red-50 px-3 text-xs font-medium text-red-800 hover:bg-red-100 transition-colors duration-150 disabled:opacity-60 lg:h-8 lg:px-2.5 lg:text-[11px] ${FOCUS_RING}`}
+                              >
+                                {isDeleting ? "..." : "Yes"}
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Cancel delete ${p.productCode}`}
+                                disabled={isDeleting}
+                                onClick={() => setConfirmDeleteSlug(null)}
+                                className={`inline-flex h-11 items-center rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 lg:h-8 lg:px-2.5 lg:text-[11px] ${FOCUS_RING}`}
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <a
+                                href={buildWhatsAppShareUrl({
+                                  name: p.name,
+                                  productCode: p.productCode,
+                                  slug: p.slug,
+                                  priceGHS: p.priceGHS,
+                                })}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Share to WhatsApp"
+                                aria-label={`Share ${p.name} to WhatsApp`}
+                                className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[4px] border border-hairline px-2.5 text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                              >
+                                <Share2 size={16} strokeWidth={1.5} />
+                                <span className="hidden 2xl:inline">
+                                  WhatsApp
+                                </span>
+                              </a>
+                              <button
+                                type="button"
+                                title="Copy product link"
+                                aria-label={`Copy link for ${p.name}`}
+                                onClick={() => handleCopyProductLink(p.slug)}
+                                className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[4px] border border-hairline px-2.5 text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check
+                                      size={16}
+                                      strokeWidth={1.5}
+                                      className="text-coffee"
+                                    />
+                                    <span className="text-coffee">Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy size={16} strokeWidth={1.5} />
+                                    <span className="hidden 2xl:inline">
+                                      Copy link
+                                    </span>
+                                  </>
+                                )}
+                              </button>
+                              <Link
+                                href={`/product/${p.slug}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`View ${p.name} live`}
+                                className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[4px] border border-hairline px-2.5 text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                              >
+                                <ExternalLink size={16} strokeWidth={1.5} />
+                                <span className="hidden xl:inline">
+                                  View live
+                                </span>
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => populateEdit(p)}
+                                className={`inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-hairline px-2.5 text-espresso hover:border-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                              >
+                                <Edit3 size={16} strokeWidth={1.5} />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(deletingSlug)}
+                                onClick={() => setConfirmDeleteSlug(p.slug)}
+                                aria-label={`Delete ${p.name}`}
+                                className={`inline-flex h-9 w-9 items-center justify-center rounded-[4px] border border-hairline text-ink-muted hover:border-red-300 hover:text-red-700 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
+                              >
+                                <Trash2 size={16} strokeWidth={1.5} />
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

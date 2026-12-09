@@ -3,11 +3,11 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CatalogClient } from "@/components/storefront/CatalogClient";
 import { getAllProductsSafe } from "@/lib/catalog-service";
-import { COLLECTION_METADATA } from "@/lib/seed-data";
+import { COLLECTION_METADATA, getCollectionCopy } from "@/lib/collections";
 import { SITE_CONFIG } from "@/lib/site-config";
 import { safeJsonLd } from "@/lib/safe-jsonld";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export async function generateMetadata({
   params,
@@ -21,32 +21,32 @@ export async function generateMetadata({
       robots: { index: false, follow: false },
     };
   }
-  const meta = COLLECTION_METADATA[slug];
+  const copy = getCollectionCopy(slug);
   const canonicalPath = `/collections/${encodeURIComponent(slug)}`;
 
   return {
-    title: meta.title,
-    description: meta.subtitle,
+    title: copy.title,
+    description: copy.subtitle,
     alternates: {
       canonical: canonicalPath,
     },
     openGraph: {
       type: "website",
       siteName: "SLIDESOL",
-      title: `${meta.title} | SLIDESOL`,
-      description: meta.subtitle,
+      title: `${copy.title} | SLIDESOL`,
+      description: copy.subtitle,
       url: `${SITE_CONFIG.url}${canonicalPath}`,
       images: [
         {
           url: "/images/editorial/campaign-banner.jpg",
-          alt: `${meta.title} — SLIDESOL`,
+          alt: `${copy.title} — SLIDESOL`,
         },
       ],
     },
     twitter: {
       card: "summary_large_image",
-      title: `${meta.title} | SLIDESOL`,
-      description: meta.subtitle,
+      title: `${copy.title} | SLIDESOL`,
+      description: copy.subtitle,
       images: ["/images/editorial/campaign-banner.jpg"],
     },
   };
@@ -64,6 +64,7 @@ export default async function CollectionPage({
 
   const { products } = await getAllProductsSafe();
   const meta = COLLECTION_METADATA[slug];
+  const copy = getCollectionCopy(slug);
 
   const initialProducts = products.filter((p) => {
     if (meta.filterType === "new") return p.flags.isNewArrival;
@@ -88,7 +89,7 @@ export default async function CollectionPage({
       {
         "@type": "ListItem",
         position: 2,
-        name: meta.title,
+        name: copy.title,
         item: `${SITE_CONFIG.url}/collections/${encodeURIComponent(slug)}`,
       },
     ],
@@ -102,16 +103,16 @@ export default async function CollectionPage({
       />
       <Suspense
         fallback={
-          <div className="mx-auto max-w-[1440px] px-4 pt-28 pb-20 text-sm text-ink-secondary sm:px-6 lg:px-10">
-            Loading collection...
+          <div className="mx-auto max-w-[1440px] px-6 pt-28 pb-20 text-sm text-ink-secondary sm:px-8 lg:px-10">
+            Loading...
           </div>
         }
       >
         <CatalogClient
           key={slug}
           initialProducts={initialProducts}
-          title={meta.title}
-          subtitle={meta.subtitle}
+          title={copy.title}
+          subtitle={copy.subtitle}
         />
       </Suspense>
     </>

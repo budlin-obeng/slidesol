@@ -63,22 +63,22 @@ export default function StoresPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1280px] px-4 pt-24 pb-20 sm:px-6 sm:pt-28 sm:pb-24 lg:px-10">
+    <div className="mx-auto max-w-[1280px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(storesJsonLd) }}
       />
-      <div className="border-b border-hairline pb-6 sm:pb-8">
-        <p className="text-xs font-medium text-ink-muted">Physical spaces</p>
+      <div className="border-b border-hairline pb-8">
+        <p className="text-xs font-medium text-ink-muted">Visit us</p>
         <h1 className="mt-2 font-serif text-3xl font-light text-espresso sm:text-4xl lg:text-5xl">
-          Store locator
+          Stores
         </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-secondary">
-          Experience the imported leather, suede, and platform slipper archive in person across Accra and Kumasi. Walk-ins are welcome during salon hours.
+        <p className="mt-3 max-w-xl text-sm leading-relaxed text-ink-secondary">
+          Try on slippers in person in Accra and Kumasi. Walk-ins are welcome.
         </p>
       </div>
 
-      <div className="mt-8 sm:mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-8">
+      <div className="mt-10 grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
         {SITE_CONFIG.stores.map((store, idx) => {
           const mapQuery = encodeURIComponent(
             `${store.address}, ${store.city}, ${store.country}`
@@ -133,7 +133,7 @@ export default function StoresPage() {
                     />
                     <a
                       href={telHref}
-                      className="inline-flex min-h-[44px] sm:min-h-0 items-center tabular-nums text-espresso hover:text-coffee underline underline-offset-4"
+                      className="inline-flex min-h-[44px] lg:min-h-0 items-center tabular-nums text-espresso hover:text-coffee underline underline-offset-4"
                     >
                       {store.phone}
                     </a>

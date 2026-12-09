@@ -53,41 +53,6 @@ export const SITE_CONFIG = {
       services: ["Core leather collection", "Speedaf pickup point"],
     },
   ],
-  reviews: [
-    {
-      id: "rev-1",
-      author: "Abena Mensah",
-      location: "East Legon, Accra",
-      productCode: "SLD-001",
-      productName: "Accra Leather Slipper",
-      rating: 5,
-      quote:
-        "The leather softens to your foot within two days without losing the sharp silhouette. Speedaf delivered to my gate the afternoon after checkout.",
-      verified: true,
-    },
-    {
-      id: "rev-2",
-      author: "Kwame Boateng",
-      location: "London, United Kingdom",
-      productCode: "SLD-003",
-      productName: "Osu Woven Slipper",
-      rating: 5,
-      quote:
-        "Ordered via DHL to London and tracked every customs update directly on the SLIDESOL page. The woven espresso calfskin feels substantial and refined.",
-      verified: true,
-    },
-    {
-      id: "rev-3",
-      author: "Efua Osei-Tutu",
-      location: "Airport Residential, Accra",
-      productCode: "SLD-004",
-      productName: "Keta Platform Slide",
-      rating: 5,
-      quote:
-        "Finally a platform slipper that is light enough for all-day wear yet structured enough for evening dinners. The soft beige tone pairs with everything.",
-      verified: true,
-    },
-  ],
   sizeChart: [
     { eu: "37", usWomen: "6.5", usMen: "5", uk: "4", cm: "23.5" },
     { eu: "38", usWomen: "7.5", usMen: "6", uk: "5", cm: "24.2" },

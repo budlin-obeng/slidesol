@@ -1,12 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import Order from "@/models/Order";
-import { getSession } from "@/lib/auth";
+import { getSession, SessionPayload } from "@/lib/auth";
 import {
   checkRateLimit,
   getClientIp,
+  peekRateLimit,
   rateLimitResponse,
+  recordRateLimitHit,
 } from "@/lib/rate-limit";
+
+const NO_STORE_PRIVATE_HEADERS = {
+  "Cache-Control": "no-store, private",
+};
+
+const ORDER_LOCKOUT_OPTIONS = {
+  limit: 5,
+  windowMs: 15 * 60_000,
+};
+
+function isClerkSession(session: SessionPayload): boolean {
+  return (session as SessionPayload & { provider?: string }).provider === "clerk";
+}
 
 function normalizePhone(v: string) {
   return v.replace(/[^0-9]/g, "");
@@ -22,10 +37,12 @@ export async function POST(request: NextRequest) {
     windowMs: 15 * 60_000,
   });
   if (!limit.allowed) {
-    return rateLimitResponse(
+    const res = rateLimitResponse(
       limit.retryAfterSeconds,
       "Too many tracking lookups. Please wait a few minutes and try again."
     );
+    res.headers.set("Cache-Control", "no-store, private");
+    return res;
   }
 
   try {
@@ -35,7 +52,7 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json(
         { error: "Invalid request payload." },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_PRIVATE_HEADERS }
       );
     }
 
@@ -52,19 +69,42 @@ export async function POST(request: NextRequest) {
           error:
             "Enter both your SLIDESOL order number and email or phone number.",
         },
-        { status: 400 }
+        { status: 400, headers: NO_STORE_PRIVATE_HEADERS }
       );
+    }
+
+    const orderLockKey = `track:order:${orderNumber}`;
+    const orderLockPeek = peekRateLimit(orderLockKey, ORDER_LOCKOUT_OPTIONS);
+    if (!orderLockPeek.allowed) {
+      const res = rateLimitResponse(
+        orderLockPeek.retryAfterSeconds,
+        "Too many failed lookup attempts for this order number. Please wait 15 minutes and try again."
+      );
+      res.headers.set("Cache-Control", "no-store, private");
+      return res;
     }
 
     await connectDB();
     const order = await Order.findOne({ orderNumber }).lean();
     if (!order) {
-      return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+      recordRateLimitHit(orderLockKey, ORDER_LOCKOUT_OPTIONS);
+      return NextResponse.json(
+        { error: NOT_FOUND_MESSAGE },
+        { status: 404, headers: NO_STORE_PRIVATE_HEADERS }
+      );
     }
 
-    const sessionMatch = Boolean(
+    const sessionMatchByUserId = Boolean(
       session && order.userId && String(order.userId) === session.userId
     );
+    const sessionMatchByClerkEmail = Boolean(
+      session &&
+        isClerkSession(session) &&
+        session.email &&
+        order.customer.email.toLowerCase() === session.email.toLowerCase()
+    );
+    const sessionMatch = sessionMatchByUserId || sessionMatchByClerkEmail;
+
     const emailMatch =
       Boolean(contact) &&
       order.customer.email.toLowerCase() === contact.toLowerCase();
@@ -82,37 +122,45 @@ export async function POST(request: NextRequest) {
           storedWhatsApp.endsWith(phoneDigits.slice(-9))));
 
     if (!sessionMatch && !emailMatch && !phoneMatch) {
-      return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+      recordRateLimitHit(orderLockKey, ORDER_LOCKOUT_OPTIONS);
+      return NextResponse.json(
+        { error: NOT_FOUND_MESSAGE },
+        { status: 404, headers: NO_STORE_PRIVATE_HEADERS }
+      );
     }
 
-    return NextResponse.json({
-      order: {
-        orderNumber: order.orderNumber,
-        deliveryMethod: order.deliveryMethod || "delivery",
-        pickupStore: order.pickupStore || "",
-        courier: order.courier,
-        trackingNumber: order.trackingNumber,
-        estimatedDelivery: order.estimatedDelivery,
-        trackingTimeline: order.trackingTimeline,
-        shippingAddress: {
-          country: order.shippingAddress.country,
-          region: order.shippingAddress.region,
-          city: order.shippingAddress.city,
+    return NextResponse.json(
+      {
+        order: {
+          orderNumber: order.orderNumber,
+          deliveryMethod: order.deliveryMethod || "delivery",
+          pickupStore: order.pickupStore || "",
+          courier: order.courier,
+          trackingNumber: order.trackingNumber,
+          estimatedDelivery: order.estimatedDelivery,
+          trackingTimeline: order.trackingTimeline,
+          oversoldRefundRequired: Boolean(order.oversoldRefundRequired),
+          shippingAddress: {
+            country: order.shippingAddress.country,
+            region: order.shippingAddress.region,
+            city: order.shippingAddress.city,
+          },
+          items: order.items,
+          pricing: order.pricing,
+          payment: {
+            status: order.payment.status,
+            channel: order.payment.channel,
+          },
+          createdAt: order.createdAt,
         },
-        items: order.items,
-        pricing: order.pricing,
-        payment: {
-          status: order.payment.status,
-          channel: order.payment.channel,
-        },
-        createdAt: order.createdAt,
       },
-    });
+      { headers: NO_STORE_PRIVATE_HEADERS }
+    );
   } catch (error) {
     console.error("Track lookup error:", error);
     return NextResponse.json(
       { error: "Unable to look up tracking details right now." },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_PRIVATE_HEADERS }
     );
   }
 }

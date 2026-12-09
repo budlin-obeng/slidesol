@@ -50,6 +50,10 @@ function toPlainTrackingEntry(entry: ITrackingEntry): ITrackingEntry {
       };
 }
 
+const NO_STORE_PRIVATE_HEADERS = {
+  "Cache-Control": "no-store, private",
+};
+
 export async function GET(
   _request: NextRequest,
   context: { params: Promise<{ orderNumber: string }> }
@@ -58,7 +62,7 @@ export async function GET(
   if (!session) {
     return NextResponse.json(
       { error: "Sign in to view your order details." },
-      { status: 401 }
+      { status: 401, headers: NO_STORE_PRIVATE_HEADERS }
     );
   }
 
@@ -69,7 +73,10 @@ export async function GET(
       orderNumber: orderNumber.trim().toUpperCase(),
     }).lean();
     if (!order) {
-      return NextResponse.json({ error: "Order not found." }, { status: 404 });
+      return NextResponse.json(
+        { error: "Order not found." },
+        { status: 404, headers: NO_STORE_PRIVATE_HEADERS }
+      );
     }
 
     const admin = await requireAdminSession();
@@ -86,17 +93,24 @@ export async function GET(
       if (!ownsByUserId && !ownsByVerifiedEmail) {
         return NextResponse.json(
           { error: "You do not have permission to view this order." },
-          { status: 403 }
+          { status: 403, headers: NO_STORE_PRIVATE_HEADERS }
         );
       }
+
+      const { notifications: _internalNotifications, ...customerOrder } = order;
+      void _internalNotifications;
+      return NextResponse.json(
+        { order: customerOrder },
+        { headers: NO_STORE_PRIVATE_HEADERS }
+      );
     }
 
-    return NextResponse.json({ order });
+    return NextResponse.json({ order }, { headers: NO_STORE_PRIVATE_HEADERS });
   } catch (error) {
     console.error("Load order detail error:", error);
     return NextResponse.json(
       { error: "Unable to load order details." },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_PRIVATE_HEADERS }
     );
   }
 }

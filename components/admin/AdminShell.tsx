@@ -68,7 +68,7 @@ function LocalSignOutButton({ onBeforeSignOut, onError }: SignOutButtonProps) {
       type="button"
       disabled={signingOut}
       onClick={handleLogout}
-      className={`flex h-9 w-full items-center gap-2.5 rounded-[4px] px-2.5 text-xs text-ink-secondary hover:bg-alabaster hover:text-espresso transition-colors duration-150 disabled:opacity-60 ${FOCUS_RING}`}
+      className={`flex min-h-11 w-full items-center gap-2.5 rounded-[4px] px-2.5 text-xs text-ink-secondary hover:bg-alabaster hover:text-espresso transition-colors duration-150 disabled:opacity-60 lg:h-9 lg:min-h-0 ${FOCUS_RING}`}
     >
       <LogOut size={16} strokeWidth={1.5} className="shrink-0 text-ink-muted" />
       <span className="truncate">{signingOut ? "Signing out..." : "Sign out"}</span>
@@ -123,7 +123,7 @@ function ClerkAwareSignOutButton({
       type="button"
       disabled={signingOut}
       onClick={handleLogout}
-      className={`flex h-9 w-full items-center gap-2.5 rounded-[4px] px-2.5 text-xs text-ink-secondary hover:bg-alabaster hover:text-espresso transition-colors duration-150 disabled:opacity-60 ${FOCUS_RING}`}
+      className={`flex min-h-11 w-full items-center gap-2.5 rounded-[4px] px-2.5 text-xs text-ink-secondary hover:bg-alabaster hover:text-espresso transition-colors duration-150 disabled:opacity-60 lg:h-9 lg:min-h-0 ${FOCUS_RING}`}
     >
       <LogOut size={16} strokeWidth={1.5} className="shrink-0 text-ink-muted" />
       <span className="truncate">{signingOut ? "Signing out..." : "Sign out"}</span>
@@ -282,7 +282,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               href={item.href}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
-              className={`flex h-9 items-center gap-2.5 rounded-[4px] px-2.5 text-[13px] transition-colors duration-150 ${FOCUS_RING} ${
+              className={`flex min-h-11 items-center gap-2.5 rounded-[4px] px-2.5 text-[13px] transition-colors duration-150 lg:h-9 lg:min-h-0 ${FOCUS_RING} ${
                 active
                   ? "border border-hairline bg-beige/70 font-medium text-espresso"
                   : "border border-transparent text-ink-secondary hover:bg-alabaster hover:text-espresso"
@@ -318,7 +318,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                     type="button"
                     disabled={seeding}
                     onClick={handleSeedConfirm}
-                    className={`h-8 flex-1 rounded-[4px] bg-espresso px-2.5 text-[11px] font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 ${FOCUS_RING}`}
+                    className={`min-h-11 flex-1 rounded-[4px] bg-espresso px-2.5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 lg:h-8 lg:min-h-0 lg:text-[11px] ${FOCUS_RING}`}
                   >
                     {seeding ? "Seeding..." : "Confirm seed"}
                   </button>
@@ -326,7 +326,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                     type="button"
                     disabled={seeding}
                     onClick={() => setConfirmingSeed(false)}
-                    className={`h-8 rounded-[4px] border border-hairline bg-studio px-2.5 text-[11px] font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                    className={`min-h-11 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 lg:h-8 lg:min-h-0 lg:px-2.5 lg:text-[11px] ${FOCUS_RING}`}
                   >
                     Cancel
                   </button>
@@ -341,7 +341,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   setSeedMessage("");
                   setConfirmingSeed(true);
                 }}
-                className={`flex h-9 w-full items-center gap-2.5 rounded-[4px] border border-hairline bg-alabaster px-2.5 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 disabled:opacity-60 ${FOCUS_RING}`}
+                className={`flex min-h-11 w-full items-center gap-2.5 rounded-[4px] border border-hairline bg-alabaster px-2.5 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 disabled:opacity-60 lg:h-9 lg:min-h-0 ${FOCUS_RING}`}
               >
                 <Database
                   size={16}
@@ -375,7 +375,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <Link
           href="/"
           onClick={onNavigate}
-          className={`flex h-9 w-full items-center gap-2.5 rounded-[4px] px-2.5 text-xs text-ink-secondary hover:bg-alabaster hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+          className={`flex min-h-11 w-full items-center gap-2.5 rounded-[4px] px-2.5 text-xs text-ink-secondary hover:bg-alabaster hover:text-espresso transition-colors duration-150 lg:h-9 lg:min-h-0 ${FOCUS_RING}`}
         >
           <ExternalLink
             size={16}
@@ -455,7 +455,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               transition={{ duration: 0.26, ease: EASE_OUT_EXPO }}
               className="relative z-10 flex h-[100dvh] w-[288px] max-w-[86vw] flex-col border-r border-hairline bg-studio"
             >
-              <div className="flex h-14 shrink-0 items-center justify-between border-b border-hairline px-4">
+              <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-4">
                 <div className="min-w-0">
                   <Link
                     href="/admin"
@@ -471,7 +471,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => setDrawerOpen(false)}
                   aria-label="Close navigation menu"
-                  className={`inline-flex h-10 w-10 items-center justify-center rounded-[4px] border border-transparent text-espresso hover:border-hairline hover:bg-alabaster transition-colors duration-150 ${FOCUS_RING}`}
+                  className={`inline-flex h-11 w-11 min-h-11 min-w-11 items-center justify-center rounded-[4px] border border-transparent text-espresso hover:border-hairline hover:bg-alabaster transition-colors duration-150 ${FOCUS_RING}`}
                 >
                   <X size={18} strokeWidth={1.5} />
                 </button>
@@ -487,7 +487,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-64">
         {/* Mobile & Tablet Top Header */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-hairline bg-studio px-4 sm:px-6 lg:hidden">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-hairline bg-studio px-4 sm:px-6 lg:hidden">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               ref={menuButtonRef}
@@ -496,7 +496,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               aria-label="Open navigation menu"
               aria-expanded={drawerOpen}
               aria-controls="admin-mobile-drawer"
-              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] border border-hairline bg-alabaster text-espresso hover:border-espresso transition-colors duration-150 ${FOCUS_RING}`}
+              className={`inline-flex h-11 w-11 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-[4px] border border-hairline bg-alabaster text-espresso hover:border-espresso transition-colors duration-150 ${FOCUS_RING}`}
             >
               <Menu size={18} strokeWidth={1.5} />
             </button>
@@ -515,7 +515,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <Link
               href="/"
               aria-label="View storefront"
-              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] border border-hairline text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+              className={`inline-flex h-11 w-11 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-[4px] border border-hairline text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
             >
               <ExternalLink size={16} strokeWidth={1.5} />
             </Link>

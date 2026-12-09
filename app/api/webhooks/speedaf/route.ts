@@ -70,8 +70,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let payload: Record<string, unknown>;
   try {
-    const payload = await request.json();
+    payload = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid JSON payload." },
+      { status: 400 }
+    );
+  }
+
+  try {
     const trackingNumber = String(
       payload.billCode || payload.trackingNumber || ""
     ).trim();
@@ -95,7 +104,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         received: true,
         ignored: true,
-        supportedStatuses: Object.keys(SPEEDAF_EVENT_MAP),
       });
     }
 
@@ -170,6 +178,34 @@ export async function POST(request: NextRequest) {
     }
 
     const now = new Date();
+    let shouldNotify = true;
+
+    if (mappedStage === "Delivery Exception") {
+      const existingException = order.trackingTimeline.find(
+        (entry) => entry.stage === "Delivery Exception" && entry.completed
+      );
+      if (existingException) {
+        const sameNote =
+          (existingException.note || "").trim().toLowerCase() ===
+          note.trim().toLowerCase();
+        const elapsedMs =
+          now.getTime() - new Date(existingException.timestamp).getTime();
+        const withinCooldown = Number.isFinite(elapsedMs) && elapsedMs < 30 * 60_000;
+
+        if (sameNote) {
+          return NextResponse.json({
+            updated: false,
+            ignored: true,
+            orderNumber: order.orderNumber,
+            stage: mappedStage,
+          });
+        }
+        if (withinCooldown) {
+          shouldNotify = false;
+        }
+      }
+    }
+
     order.trackingTimeline = order.trackingTimeline.map((entry) => {
       const plain = toPlainTrackingEntry(entry);
       const idx = TRACKING_STAGES.indexOf(plain.stage);
@@ -216,22 +252,24 @@ export async function POST(request: NextRequest) {
 
     await order.save();
 
-    const logs = await dispatchOrderStageNotifications({
-      orderNumber: order.orderNumber,
-      customerName: order.customer.fullName,
-      email: order.customer.email,
-      phone: order.customer.phone,
-      country: order.shippingAddress?.country,
-      stage: mappedStage,
-      courier: "Speedaf",
-      deliveryMethod: order.deliveryMethod,
-      pickupStore: order.pickupStore,
-      trackingNumber,
-      note,
-    });
-    if (logs.length > 0) {
-      order.notifications.push(...logs);
-      await order.save();
+    if (shouldNotify) {
+      const logs = await dispatchOrderStageNotifications({
+        orderNumber: order.orderNumber,
+        customerName: order.customer.fullName,
+        email: order.customer.email,
+        phone: order.customer.phone,
+        country: order.shippingAddress?.country,
+        stage: mappedStage,
+        courier: "Speedaf",
+        deliveryMethod: order.deliveryMethod,
+        pickupStore: order.pickupStore,
+        trackingNumber,
+        note,
+      });
+      if (logs.length > 0) {
+        order.notifications.push(...logs);
+        await order.save();
+      }
     }
 
     return NextResponse.json({
@@ -243,7 +281,7 @@ export async function POST(request: NextRequest) {
     console.error("Speedaf webhook error:", error);
     return NextResponse.json(
       { error: "Speedaf webhook processing failed." },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }

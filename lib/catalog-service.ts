@@ -1,7 +1,7 @@
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { connectDB } from "@/lib/db";
-import Product from "@/models/Product";
-import { SEED_PRODUCTS } from "@/lib/seed-data";
+import Product, { IProduct } from "@/models/Product";
 
 export interface SerializedProduct {
   _id: string;
@@ -32,45 +32,93 @@ export interface SerializedProduct {
   createdAt?: string;
 }
 
-function serializeSeedFallback(): SerializedProduct[] {
-  return SEED_PRODUCTS.map((p, idx) => ({
-    ...p,
-    _id: `seed-${idx + 1}`,
-    createdAt: new Date(Date.now() - idx * 86400000).toISOString(),
-  }));
+export interface CatalogResult {
+  products: SerializedProduct[];
+  source: "mongodb";
+  error?: boolean;
 }
 
-export const getAllProductsSafe = cache(async (): Promise<{
-  products: SerializedProduct[];
-  source: "mongodb" | "fallback";
-}> => {
-  try {
+type LeanProductDoc = Pick<
+  IProduct,
+  | "productCode"
+  | "name"
+  | "slug"
+  | "collectionName"
+  | "category"
+  | "style"
+  | "priceGHS"
+  | "description"
+  | "details"
+  | "images"
+  | "variants"
+  | "flags"
+> & {
+  _id: unknown;
+  createdAt?: Date | string;
+};
+
+export function serializeProduct(d: LeanProductDoc): SerializedProduct {
+  return {
+    _id: String(d._id),
+    productCode: d.productCode,
+    name: d.name,
+    slug: d.slug,
+    collectionName: d.collectionName,
+    category: d.category,
+    style: d.style,
+    priceGHS: d.priceGHS,
+    description: d.description,
+    details: d.details || [],
+    images: d.images,
+    variants: d.variants,
+    flags: d.flags,
+    createdAt: d.createdAt ? new Date(d.createdAt).toISOString() : undefined,
+  };
+}
+
+/**
+ * Clamps stock integers for public API responses so exact warehouse counts
+ * are never exposed while preserving out-of-stock (0), low-stock (<= 3 -> 2),
+ * and in-stock (> 3 -> 10) storefront UI cues.
+ */
+export function maskStockCount(stock: number): number {
+  if (stock <= 0) return 0;
+  if (stock <= 3) return 2;
+  return 10;
+}
+
+export function maskProductStock(
+  product: SerializedProduct
+): SerializedProduct {
+  return {
+    ...product,
+    variants: product.variants.map((variant) => ({
+      ...variant,
+      sizes: variant.sizes.map((entry) => ({
+        ...entry,
+        stock: maskStockCount(entry.stock),
+      })),
+    })),
+  };
+}
+
+const fetchAllProductsCached = unstable_cache(
+  async (): Promise<SerializedProduct[]> => {
     await connectDB();
     const docs = await Product.find().sort({ createdAt: -1 }).lean();
-    if (docs.length === 0) {
-      return { products: serializeSeedFallback(), source: "fallback" };
-    }
-    return {
-      products: docs.map((d) => ({
-        _id: String(d._id),
-        productCode: d.productCode,
-        name: d.name,
-        slug: d.slug,
-        collectionName: d.collectionName,
-        category: d.category,
-        style: d.style,
-        priceGHS: d.priceGHS,
-        description: d.description,
-        details: d.details || [],
-        images: d.images,
-        variants: d.variants,
-        flags: d.flags,
-        createdAt: d.createdAt ? new Date(d.createdAt).toISOString() : undefined,
-      })),
-      source: "mongodb",
-    };
-  } catch {
-    return { products: serializeSeedFallback(), source: "fallback" };
+    return docs.map((d) => serializeProduct(d as unknown as LeanProductDoc));
+  },
+  ["catalog:all-products"],
+  { tags: ["catalog"], revalidate: 300 }
+);
+
+export const getAllProductsSafe = cache(async (): Promise<CatalogResult> => {
+  try {
+    const products = await fetchAllProductsCached();
+    return { products, source: "mongodb" };
+  } catch (err) {
+    console.error("Catalog getAllProductsSafe error:", err);
+    return { products: [], source: "mongodb", error: true };
   }
 });
 
@@ -79,44 +127,80 @@ export const getProductBySlugSafe = cache(
     const normalized = slug.trim().toLowerCase();
     const upperCode = slug.trim().toUpperCase();
 
-    try {
-      await connectDB();
-      const doc = await Product.findOne({
-        $or: [{ slug: normalized }, { productCode: upperCode }],
-      }).lean();
-      if (doc) {
-        return {
-          _id: String(doc._id),
-          productCode: doc.productCode,
-          name: doc.name,
-          slug: doc.slug,
-          collectionName: doc.collectionName,
-          category: doc.category,
-          style: doc.style,
-          priceGHS: doc.priceGHS,
-          description: doc.description,
-          details: doc.details || [],
-          images: doc.images,
-          variants: doc.variants,
-          flags: doc.flags,
-          createdAt: doc.createdAt
-            ? new Date(doc.createdAt).toISOString()
-            : undefined,
-        };
-      }
-
-      // Only fall back to seed data when the database has zero live products.
-      const liveCount = await Product.countDocuments();
-      if (liveCount > 0) {
-        return null;
-      }
-    } catch {
-      // MongoDB unavailable — fall back to seed preview data below.
-    }
-
-    const fallback = serializeSeedFallback().find(
-      (p) => p.slug === normalized || p.productCode === upperCode
+    const fetchBySlugCached = unstable_cache(
+      async (): Promise<SerializedProduct | null> => {
+        await connectDB();
+        const doc = await Product.findOne({
+          $or: [{ slug: normalized }, { productCode: upperCode }],
+        }).lean();
+        if (!doc) {
+          return null;
+        }
+        return serializeProduct(doc as unknown as LeanProductDoc);
+      },
+      ["catalog:product", normalized],
+      { tags: ["catalog", `product:${normalized}`], revalidate: 300 }
     );
-    return fallback || null;
+
+    return fetchBySlugCached();
+  }
+);
+
+export const getRelatedProductsSafe = cache(
+  async (
+    excludeSlug: string,
+    category: string,
+    limit = 4
+  ): Promise<SerializedProduct[]> => {
+    const normalizedExclude = excludeSlug.trim().toLowerCase();
+    const normalizedCategory = category.trim();
+    const safeLimit = Math.max(1, Math.min(12, Math.floor(limit)));
+
+    const fetchRelatedCached = unstable_cache(
+      async (): Promise<SerializedProduct[]> => {
+        await connectDB();
+
+        const categoryFilter =
+          normalizedCategory === "Men" || normalizedCategory === "Women"
+            ? { $in: [normalizedCategory, "Unisex"] }
+            : normalizedCategory;
+
+        let docs = await Product.find({
+          slug: { $ne: normalizedExclude },
+          ...(normalizedCategory ? { category: categoryFilter } : {}),
+        })
+          .sort({ "flags.isBestSeller": -1, createdAt: -1 })
+          .limit(safeLimit)
+          .lean();
+
+        if (docs.length < safeLimit) {
+          const existingIds = docs.map((d) => d._id);
+          const fallbackDocs = await Product.find({
+            slug: { $ne: normalizedExclude },
+            _id: { $nin: existingIds },
+          })
+            .sort({ "flags.isBestSeller": -1, createdAt: -1 })
+            .limit(safeLimit - docs.length)
+            .lean();
+          docs = [...docs, ...fallbackDocs];
+        }
+
+        return docs.map((d) => serializeProduct(d as unknown as LeanProductDoc));
+      },
+      [
+        "catalog:related",
+        normalizedExclude,
+        normalizedCategory.toLowerCase(),
+        String(safeLimit),
+      ],
+      { tags: ["catalog"], revalidate: 300 }
+    );
+
+    try {
+      return await fetchRelatedCached();
+    } catch (err) {
+      console.error("Catalog getRelatedProductsSafe error:", err);
+      return [];
+    }
   }
 );

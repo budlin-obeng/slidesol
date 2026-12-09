@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 interface RateLimitEntry {
@@ -64,6 +65,23 @@ function normalizeIp(raw: string | null | undefined): string | null {
   return trimmed;
 }
 
+function buildRequestFingerprint(request: NextRequest): string {
+  const ua = (request.headers.get("user-agent") || "").slice(0, 200);
+  const lang = (request.headers.get("accept-language") || "").slice(0, 64);
+  const chUa = (request.headers.get("sec-ch-ua") || "").slice(0, 128);
+  const chPlatform = (request.headers.get("sec-ch-ua-platform") || "").slice(
+    0,
+    48
+  );
+  const material = `${ua}|${lang}|${chUa}|${chPlatform}` || "anon";
+  const hash = crypto
+    .createHash("sha256")
+    .update(material)
+    .digest("hex")
+    .slice(0, 16);
+  return `fp:${hash}`;
+}
+
 export function getClientIp(request: NextRequest): string {
   // Trust platform-verified edge headers only when running on that platform
   // or when explicitly enabled via environment configuration.
@@ -110,7 +128,7 @@ export function getClientIp(request: NextRequest): string {
   );
   if (runtimeIp) return runtimeIp;
 
-  return "unknown";
+  return buildRequestFingerprint(request);
 }
 
 /**
@@ -155,7 +173,7 @@ export function peekRateLimit(
 }
 
 /**
- * Sliding-window rate limiter keyed by route + client identifier.
+ * Synchronous in-memory sliding-window rate limiter keyed by route + client identifier.
  */
 export function checkRateLimit(
   key: string,
@@ -187,6 +205,104 @@ export function checkRateLimit(
     remaining: Math.max(0, options.limit - entry.timestamps.length),
     retryAfterSeconds: 0,
   };
+}
+
+function getUpstashConfig(): { url: string; token: string } | null {
+  const url = (process.env.UPSTASH_REDIS_REST_URL || "").trim().replace(/\/+$/, "");
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || "").trim();
+  if (
+    !url ||
+    !token ||
+    !url.startsWith("https://") ||
+    /replace[_-]with/i.test(url) ||
+    /replace[_-]with/i.test(token)
+  ) {
+    return null;
+  }
+  return { url, token };
+}
+
+/**
+ * Distributed async rate limiter using Upstash Redis REST pipeline when configured,
+ * falling back gracefully to the in-memory sliding-window limiter in local dev/demo.
+ */
+export async function checkRateLimitAsync(
+  key: string,
+  limit: number,
+  windowMs: number
+): Promise<RateLimitResult>;
+export async function checkRateLimitAsync(
+  key: string,
+  options: RateLimitOptions
+): Promise<RateLimitResult>;
+export async function checkRateLimitAsync(
+  key: string,
+  limitOrOptions: number | RateLimitOptions,
+  maybeWindowMs?: number
+): Promise<RateLimitResult> {
+  const limit =
+    typeof limitOrOptions === "number" ? limitOrOptions : limitOrOptions.limit;
+  const windowMs =
+    typeof limitOrOptions === "number"
+      ? (maybeWindowMs ?? 60_000)
+      : limitOrOptions.windowMs;
+
+  const upstash = getUpstashConfig();
+  if (!upstash) {
+    return checkRateLimit(key, { limit, windowMs });
+  }
+
+  const redisKey = `slidesol:rl:${key}`;
+
+  try {
+    const response = await fetch(`${upstash.url}/pipeline`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${upstash.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        ["INCR", redisKey],
+        ["PEXPIRE", redisKey, windowMs, "NX"],
+        ["PTTL", redisKey],
+      ]),
+      signal: AbortSignal.timeout(2_500),
+    });
+
+    if (!response.ok) {
+      return checkRateLimit(key, { limit, windowMs });
+    }
+
+    const results = (await response.json()) as Array<{
+      result?: number | string | null;
+      error?: string;
+    }>;
+
+    const count = Number(results?.[0]?.result);
+    if (!Number.isFinite(count)) {
+      return checkRateLimit(key, { limit, windowMs });
+    }
+
+    const pttlMs = Number(results?.[2]?.result);
+    const effectiveTtlMs =
+      Number.isFinite(pttlMs) && pttlMs > 0 ? pttlMs : windowMs;
+
+    if (count > limit) {
+      return {
+        allowed: false,
+        remaining: 0,
+        retryAfterSeconds: Math.max(1, Math.ceil(effectiveTtlMs / 1_000)),
+      };
+    }
+
+    return {
+      allowed: true,
+      remaining: Math.max(0, limit - count),
+      retryAfterSeconds: 0,
+    };
+  } catch {
+    return checkRateLimit(key, { limit, windowMs });
+  }
 }
 
 export const recordRateLimitHit = checkRateLimit;

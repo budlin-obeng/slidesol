@@ -14,9 +14,11 @@ import {
 import { useStore } from "@/components/providers/StoreProvider";
 import { isClerkConfiguredClient } from "@/components/providers/ClerkWrapper";
 import { formatGHS } from "@/lib/currency";
+import { safeFetchJson } from "@/lib/http";
 import { SITE_CONFIG } from "@/lib/site-config";
 
 const TRACK_HANDOFF_KEY = "slidesol_track_handoff";
+const AUTO_POLL_DELAYS_MS = [3000, 5000, 8000] as const;
 
 interface VerifiedOrder {
   orderNumber: string;
@@ -71,6 +73,7 @@ function CallbackContent() {
   const [order, setOrder] = useState<VerifiedOrder | null>(null);
   const [error, setError] = useState("");
   const [pendingNote, setPendingNote] = useState("");
+  const [pollStatusText, setPollStatusText] = useState("");
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -81,61 +84,93 @@ function CallbackContent() {
     }
 
     let cancelled = false;
-    const controller = new AbortController();
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    let activeController: AbortController | null = null;
+
     setState("verifying");
     setError("");
     setPendingNote("");
+    setPollStatusText("");
 
-    fetch(`/api/paystack/verify?reference=${encodeURIComponent(reference)}`, {
-      signal: controller.signal,
-    })
-      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
-      .then(({ ok, data }) => {
-        if (cancelled) return;
-        if (data.oversold || data.order?.oversoldRefundRequired) {
-          clearBag();
-          const oversoldOrder: VerifiedOrder = data.order || {
-            orderNumber: reference,
-            oversoldRefundRequired: true,
-          };
-          setOrder(oversoldOrder);
-          setState("oversold");
-          persistTrackHandoff(oversoldOrder.orderNumber);
-        } else if (ok && data.verified) {
-          clearBag();
-          const verifiedOrder: VerifiedOrder = data.order || {
-            orderNumber: reference,
-          };
-          setOrder(verifiedOrder);
-          setState("verified");
-          persistTrackHandoff(verifiedOrder.orderNumber);
-        } else if (data.pending) {
-          if (data.order) setOrder(data.order);
-          setPendingNote(
-            data.error ||
-              data.message ||
-              "Payment has not been completed yet. Finish checkout on Paystack or retry shortly."
-          );
-          setState("pending");
-        } else {
-          setState("failed");
-          setError(data.error || "Payment verification did not succeed.");
-        }
-      })
-      .catch((err) => {
-        if (cancelled || err?.name === "AbortError") return;
-        setState("failed");
-        setError("Unable to contact payment verification service.");
+    async function verifyOnce(retryIndex: number) {
+      if (cancelled) return;
+      activeController = new AbortController();
+
+      const { ok, data, error: fetchError } = await safeFetchJson<{
+        oversold?: boolean;
+        verified?: boolean;
+        pending?: boolean;
+        order?: VerifiedOrder;
+        error?: string;
+        message?: string;
+      }>(`/api/paystack/verify?reference=${encodeURIComponent(reference)}`, {
+        signal: activeController.signal,
       });
+
+      if (cancelled || activeController.signal.aborted) return;
+
+      if (data?.oversold || data?.order?.oversoldRefundRequired) {
+        clearBag();
+        const oversoldOrder: VerifiedOrder = data.order || {
+          orderNumber: reference,
+          oversoldRefundRequired: true,
+        };
+        setOrder(oversoldOrder);
+        setState("oversold");
+        persistTrackHandoff(oversoldOrder.orderNumber);
+        return;
+      }
+
+      if (ok && data?.verified) {
+        clearBag();
+        const verifiedOrder: VerifiedOrder = data.order || {
+          orderNumber: reference,
+        };
+        setOrder(verifiedOrder);
+        setState("verified");
+        persistTrackHandoff(verifiedOrder.orderNumber);
+        return;
+      }
+
+      if (data?.pending) {
+        if (data.order) setOrder(data.order);
+        if (retryIndex < AUTO_POLL_DELAYS_MS.length) {
+          const delayMs = AUTO_POLL_DELAYS_MS[retryIndex];
+          setPollStatusText(
+            `Confirming Paystack settlement (check ${retryIndex + 1} of ${AUTO_POLL_DELAYS_MS.length})...`
+          );
+          pollTimer = setTimeout(() => {
+            void verifyOnce(retryIndex + 1);
+          }, delayMs);
+          return;
+        }
+        setPollStatusText("");
+        setPendingNote(
+          data.error ||
+            data.message ||
+            "Your payment is not complete yet. Finish on Paystack or check again shortly."
+        );
+        setState("pending");
+        return;
+      }
+
+      setState("failed");
+      setError(
+        data?.error || fetchError || "Payment verification did not succeed."
+      );
+    }
+
+    void verifyOnce(0);
 
     return () => {
       cancelled = true;
-      controller.abort();
+      if (pollTimer) clearTimeout(pollTimer);
+      if (activeController) activeController.abort();
     };
   }, [reference, attempt, clearBag]);
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24">
+    <div className="mx-auto max-w-2xl px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24">
       <div className="border border-hairline bg-studio p-6 sm:p-10">
         {state === "verifying" && (
           <div role="status" aria-live="polite">
@@ -150,15 +185,20 @@ function CallbackContent() {
               </p>
             </div>
             <h1 className="mt-3 font-serif text-2xl sm:text-3xl font-normal text-espresso">
-              Confirming your payment
+              Checking your payment
             </h1>
             <p className="mt-3 text-sm text-ink-secondary break-words">
-              Verifying transaction reference{" "}
+              Checking reference{" "}
               <span className="break-all tabular-nums text-espresso">
                 {reference}
               </span>{" "}
               and reserving your slippers.
             </p>
+            {pollStatusText && (
+              <p className="mt-2 text-xs text-ink-muted tabular-nums">
+                {pollStatusText}
+              </p>
+            )}
           </div>
         )}
 
@@ -169,7 +209,7 @@ function CallbackContent() {
               <span className="text-xs font-medium">Payment pending</span>
             </div>
             <h1 className="mt-3 font-serif text-2xl sm:text-3xl font-normal text-espresso">
-              Awaiting payment confirmation
+              Waiting for payment
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-ink-secondary">
               {pendingNote}
@@ -241,10 +281,10 @@ function CallbackContent() {
               </span>
             </div>
             <h1 className="mt-3 font-serif text-2xl sm:text-3xl font-normal text-espresso">
-              Payment received — inventory review required
+              Payment received — stock review needed
             </h1>
-            <p className="mt-4 text-sm leading-relaxed text-ink-secondary">
-              Your Paystack payment
+            <p className="mt-4 text-sm leading-relaxed text-ink-secondary break-words">
+              We received your Paystack payment
               {typeof order.pricing?.totalGHS === "number" ? (
                 <>
                   {" "}
@@ -253,12 +293,10 @@ function CallbackContent() {
                     {formatGHS(order.pricing.totalGHS)}
                   </strong>
                 </>
-              ) : null}{" "}
-              was received, however one or more sizes in your bag sold out while
-              checkout was completing. Our Client Services team has been alerted
-              automatically and will contact you promptly to issue a priority
-              refund to your original payment channel or arrange an alternative
-              size or colorway.
+              ) : null}
+              , but a size in your bag sold out during checkout. Our team has
+              been alerted and will contact you to issue a refund or arrange
+              another size.
             </p>
             <dl className="mt-5 grid grid-cols-1 gap-3 border border-hairline bg-alabaster p-4 text-xs sm:grid-cols-2">
               <div>
@@ -322,8 +360,8 @@ function CallbackContent() {
             <h1 className="mt-3 font-serif text-3xl sm:text-4xl font-light text-espresso">
               Order confirmed
             </h1>
-            <p className="mt-4 text-sm leading-relaxed text-ink-secondary">
-              Thank you for your order. Your Paystack payment
+            <p className="mt-4 text-sm leading-relaxed text-ink-secondary break-words">
+              Thank you. Your payment
               {typeof order.pricing?.totalGHS === "number" ? (
                 <>
                   {" "}
@@ -333,21 +371,28 @@ function CallbackContent() {
                   </strong>
                 </>
               ) : null}{" "}
-              has been confirmed.
+              is confirmed.
               {order.deliveryMethod === "pickup"
-                ? ` Your order is being prepared for in-store pickup${
+                ? ` We are preparing your store pickup${
                     order.pickupStore ? ` at ${order.pickupStore}` : ""
                   }${order.estimatedDelivery ? ` (${order.estimatedDelivery})` : ""}.`
                 : order.courier
-                  ? ` Your order is queued for ${order.courier} fulfillment${
+                  ? ` Scheduled for ${order.courier} delivery${
                       order.estimatedDelivery
                         ? ` (${order.estimatedDelivery})`
                         : ""
                     }.`
                   : ""}
-              {order.maskedEmail
-                ? ` Receipt dispatched to ${order.maskedEmail}.`
-                : ""}
+              {order.maskedEmail && (
+                <>
+                  {" "}
+                  Receipt sent to{" "}
+                  <span className="break-all text-espresso">
+                    {order.maskedEmail}
+                  </span>
+                  .
+                </>
+              )}
             </p>
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:gap-4 border-t border-hairline pt-6">
@@ -399,7 +444,7 @@ function CallbackContent() {
               <span className="text-xs font-medium">Payment not confirmed</span>
             </div>
             <h1 className="mt-3 font-serif text-2xl sm:text-3xl font-normal text-espresso">
-              Verification unsuccessful
+              Could not verify payment
             </h1>
             <p className="mt-3 text-sm text-ink-secondary">{error}</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:gap-4 border-t border-hairline pt-6">
@@ -436,7 +481,7 @@ export default function CheckoutCallbackPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-2xl px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24 text-sm text-ink-secondary">
+        <div className="mx-auto max-w-2xl px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24 text-sm text-ink-secondary">
           Verifying payment...
         </div>
       }

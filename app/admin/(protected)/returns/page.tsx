@@ -66,8 +66,17 @@ export default function AdminReturnsPage() {
   >({});
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
   const [confirmRejectId, setConfirmRejectId] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (!savedId) return;
+    const timer = window.setTimeout(() => {
+      setSavedId(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [savedId]);
 
   const loadReturns = useCallback(async (options?: { silent?: boolean }) => {
     if (!options?.silent) setLoading(true);
@@ -126,6 +135,7 @@ export default function AdminReturnsPage() {
           return next;
         });
         setNotice(`${req.orderNumber} updated to ${nextStatus}.`);
+        setSavedId(req._id);
         await loadReturns({ silent: true });
       }
     } catch {
@@ -165,7 +175,7 @@ export default function AdminReturnsPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         {(["All", ...STATUSES] as const).map((status) => {
           const count =
             status === "All"
@@ -176,7 +186,7 @@ export default function AdminReturnsPage() {
               key={status}
               type="button"
               onClick={() => setStatusFilter(status)}
-              className={`h-9 whitespace-nowrap rounded-[4px] border px-3 text-xs font-medium tabular-nums transition-colors duration-150 ${FOCUS_RING} ${
+              className={`h-11 whitespace-nowrap rounded-[4px] border px-3 text-xs font-medium tabular-nums transition-colors duration-150 lg:h-9 ${FOCUS_RING} ${
                 statusFilter === status
                   ? "border-espresso bg-espresso text-alabaster"
                   : "border-hairline bg-alabaster text-ink-secondary hover:border-espresso hover:text-espresso"
@@ -211,14 +221,15 @@ export default function AdminReturnsPage() {
                 currentStatus !== req.status ||
                 currentNote.trim() !== (req.adminNote || "").trim();
               const isSaving = updatingId === req._id;
+              const isSaved = savedId === req._id && !isSaving;
               const isConfirmingReject = confirmRejectId === req._id;
               const allowedNextStatuses = ALLOWED_RETURN_TRANSITIONS[req.status];
               const isTerminalStatus =
                 req.status === "Completed" || req.status === "Rejected";
 
               return (
-                <div key={req._id} className="space-y-3 py-4 first:pt-0 last:pb-0">
-                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-4">
+                <div key={req._id} className="space-y-3 py-5 first:pt-0 last:pb-0">
+                  <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between xl:gap-4">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
                         <span className="font-medium uppercase tracking-wider text-espresso">
@@ -230,16 +241,24 @@ export default function AdminReturnsPage() {
                         <span className={getStatusTone(req.status)}>
                           {req.status}
                         </span>
+                        {isSaved && (
+                          <span
+                            role="status"
+                            className="rounded-[3px] border border-coffee/30 bg-beige/50 px-1.5 py-0.5 text-[11px] font-medium text-coffee"
+                          >
+                            Saved
+                          </span>
+                        )}
                       </div>
-                      <p className="mt-1 break-words text-sm text-espresso">
+                      <p className="mt-1.5 break-words text-sm text-espresso">
                         {req.reason}
                       </p>
-                      <p className="mt-0.5 break-all text-xs text-ink-muted tabular-nums sm:break-normal">
+                      <p className="mt-1 break-words [overflow-wrap:anywhere] text-xs text-ink-muted tabular-nums">
                         {req.customerEmail} ·{" "}
                         {new Date(req.createdAt).toLocaleDateString("en-GB")}
                       </p>
                       {req.adminNote && !(req._id in draftNotes) && (
-                        <p className="mt-1.5 text-xs text-ink-secondary">
+                        <p className="mt-1.5 break-words text-xs text-ink-secondary">
                           <span className="font-medium text-espresso">
                             Admin note:
                           </span>{" "}
@@ -248,20 +267,21 @@ export default function AdminReturnsPage() {
                       )}
                     </div>
 
-                    <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto lg:shrink-0">
+                    <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center xl:w-auto xl:shrink-0">
                       <select
                         aria-label={`Status for ${req.orderNumber}`}
                         disabled={isSaving || isTerminalStatus}
                         value={currentStatus}
                         onChange={(e) => {
                           setConfirmRejectId(null);
+                          if (savedId === req._id) setSavedId(null);
                           setDraftStatuses((prev) => ({
                             ...prev,
                             [req._id]: e.target
                               .value as AdminReturn["status"],
                           }));
                         }}
-                        className={`h-9 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs font-medium text-espresso focus:border-espresso disabled:cursor-not-allowed disabled:opacity-60 sm:w-36 ${FOCUS_RING}`}
+                        className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs font-medium text-espresso focus:border-espresso disabled:cursor-not-allowed disabled:opacity-60 sm:w-36 lg:h-9 ${FOCUS_RING}`}
                       >
                         {STATUSES.map((s) => (
                           <option
@@ -283,25 +303,26 @@ export default function AdminReturnsPage() {
                         aria-label={`Admin note for ${req.orderNumber}`}
                         disabled={isSaving}
                         value={currentNote}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          if (savedId === req._id) setSavedId(null);
                           setDraftNotes((prev) => ({
                             ...prev,
                             [req._id]: e.target.value,
-                          }))
-                        }
+                          }));
+                        }}
                         placeholder="Admin note (optional)"
-                        className={`h-9 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso focus:border-espresso disabled:opacity-60 sm:w-52 ${FOCUS_RING}`}
+                        className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso focus:border-espresso disabled:opacity-60 sm:w-52 lg:h-9 ${FOCUS_RING}`}
                       />
 
                       {isConfirmingReject ? (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             disabled={isSaving}
                             onClick={() =>
                               saveReturnUpdate(req, currentStatus, currentNote)
                             }
-                            className={`h-9 whitespace-nowrap rounded-[4px] border border-red-300 bg-red-50 px-3 text-xs font-medium text-red-800 hover:bg-red-100 transition-colors duration-150 disabled:opacity-60 ${FOCUS_RING}`}
+                            className={`h-11 whitespace-nowrap rounded-[4px] border border-red-300 bg-red-50 px-3 text-xs font-medium text-red-800 hover:bg-red-100 transition-colors duration-150 disabled:opacity-60 lg:h-9 ${FOCUS_RING}`}
                           >
                             {isSaving ? "Saving..." : "Confirm reject"}
                           </button>
@@ -309,7 +330,7 @@ export default function AdminReturnsPage() {
                             type="button"
                             disabled={isSaving}
                             onClick={() => setConfirmRejectId(null)}
-                            className={`h-9 rounded-[4px] border border-hairline bg-studio px-2.5 text-xs font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                            className={`h-11 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-ink-secondary hover:border-espresso hover:text-espresso transition-colors duration-150 lg:h-9 ${FOCUS_RING}`}
                           >
                             Cancel
                           </button>
@@ -328,7 +349,7 @@ export default function AdminReturnsPage() {
                             }
                             saveReturnUpdate(req, currentStatus, currentNote);
                           }}
-                          className={`h-9 whitespace-nowrap rounded-[4px] bg-espresso px-3.5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-40 ${FOCUS_RING}`}
+                          className={`h-11 whitespace-nowrap rounded-[4px] bg-espresso px-3.5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-40 lg:h-9 ${FOCUS_RING}`}
                         >
                           {isSaving ? "Saving..." : "Save"}
                         </button>

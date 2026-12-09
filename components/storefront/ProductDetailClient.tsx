@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Heart,
   MessageCircle,
@@ -12,13 +11,12 @@ import {
   X,
   Check,
   Camera,
-  Minus,
-  Plus,
   Bell,
   MapPin,
 } from "lucide-react";
 import { useStore } from "@/components/providers/StoreProvider";
 import { formatMoney, formatGHS } from "@/lib/currency";
+import { safeFetchJson } from "@/lib/http";
 import { SITE_CONFIG, buildWhatsAppInquiryUrl } from "@/lib/site-config";
 import { ProductCard } from "@/components/storefront/ProductCard";
 import { FootScanner } from "@/components/storefront/FootScanner";
@@ -31,11 +29,12 @@ interface ProductDetailClientProps {
   relatedProducts: SerializedProduct[];
 }
 
+const FALLBACK_PRODUCT_IMAGE = "/images/products/sld-001-speaker.jpg";
+
 export function ProductDetailClient({
   product,
   relatedProducts,
 }: ProductDetailClientProps) {
-  const router = useRouter();
   const {
     currency,
     addToBag,
@@ -48,6 +47,8 @@ export function ProductDetailClient({
   } = useStore();
 
   const [activeAngle, setActiveAngle] = useState<"speaker" | "side" | "top">("speaker");
+  const [mobileSlideIndex, setMobileSlideIndex] = useState(0);
+  const [showStickyBuyBar, setShowStickyBuyBar] = useState(false);
   const [selectedColorIndex, setSelectedColorIndex] = useState(0);
   const currentVariant = product.variants[selectedColorIndex] || product.variants[0];
 
@@ -56,7 +57,6 @@ export function ProductDetailClient({
     currentVariant?.sizes[0]?.size ||
     "";
   const [selectedSize, setSelectedSize] = useState(firstAvailableSize);
-  const [quantity, setQuantity] = useState(1);
   const [sizeUnit, setSizeUnit] = useState<"EU" | "US">("EU");
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [sizeGuideTab, setSizeGuideTab] = useState<"scan" | "chart">("scan");
@@ -73,7 +73,22 @@ export function ProductDetailClient({
     message: string;
   } | null>(null);
   const [colorwaySwitchNotice, setColorwaySwitchNotice] = useState("");
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const addedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const primaryAddBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const resolveImageSrc = useCallback(
+    (src: string | undefined) => {
+      if (!src || failedImages[src]) return FALLBACK_PRODUCT_IMAGE;
+      return src;
+    },
+    [failedImages]
+  );
+
+  const markImageFailed = useCallback((src: string | undefined) => {
+    if (!src) return;
+    setFailedImages((prev) => (prev[src] ? prev : { ...prev, [src]: true }));
+  }, []);
   const closeSizeGuide = useCallback(() => {
     setSizeGuideOpen(false);
     setScanUnavailableNotice(null);
@@ -149,14 +164,24 @@ export function ProductDetailClient({
   }
 
   useEffect(() => {
-    setQuantity(1);
     setRestockFeedback(null);
   }, [selectedColorIndex, selectedSize]);
 
-  function handleAddToBag(goToCheckout = false) {
-    if (!currentVariant || !selectedSize || currentStock <= 0) return;
+  useEffect(() => {
+    const target = primaryAddBtnRef.current;
+    if (!target || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setShowStickyBuyBar(!entry.isIntersecting);
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
 
-    const safeQty = Math.max(1, Math.min(currentStock, quantity));
+  function handleAddToBag() {
+    if (!currentVariant || !selectedSize || currentStock <= 0) return;
 
     addToBag({
       productId: product._id,
@@ -167,15 +192,10 @@ export function ProductDetailClient({
       color: currentVariant.colorName,
       colorHex: currentVariant.colorHex,
       size: selectedSize,
-      quantity: safeQty,
+      quantity: 1,
       unitPriceGHS: product.priceGHS,
       maxStock: currentStock,
     });
-
-    if (goToCheckout) {
-      router.push("/checkout");
-      return;
-    }
 
     setAddedNotice(true);
     openDrawer("bag");
@@ -190,36 +210,33 @@ export function ProductDetailClient({
     }
     setRestockSubmitting(true);
     setRestockFeedback(null);
-    try {
-      const res = await fetch("/api/back-in-stock", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          productCode: product.productCode,
-          productName: product.name,
-          color: currentVariant.colorName,
-          size: selectedSize,
-          email: restockEmail.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setRestockFeedback({
-          type: "error",
-          text: data.error || "Unable to save restock alert.",
-        });
-      } else {
-        setRestockFeedback({ type: "ok", text: data.message });
-        setRestockEmail("");
-      }
-    } catch {
+    const { ok, data, error: fetchError } = await safeFetchJson<{
+      message?: string;
+      error?: string;
+    }>("/api/back-in-stock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        productCode: product.productCode,
+        productName: product.name,
+        color: currentVariant.colorName,
+        size: selectedSize,
+        email: restockEmail.trim(),
+      }),
+    });
+    if (!ok) {
       setRestockFeedback({
         type: "error",
-        text: "Network error while saving your restock alert.",
+        text: data?.error || fetchError || "Unable to save restock alert.",
       });
-    } finally {
-      setRestockSubmitting(false);
+    } else {
+      setRestockFeedback({
+        type: "ok",
+        text: data?.message || "Restock alert saved.",
+      });
+      setRestockEmail("");
     }
+    setRestockSubmitting(false);
   }
 
   const angles: { key: "speaker" | "side" | "top"; label: string; src: string }[] = [
@@ -235,34 +252,78 @@ export function ProductDetailClient({
   const recentExcludingCurrent = recentlyViewed.filter((r) => r.slug !== product.slug);
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 pt-24 pb-20 sm:px-6 sm:pt-24 sm:pb-24 lg:px-10">
+    <div className="mx-auto max-w-[1440px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
       {/* Breadcrumb */}
       <nav
         aria-label="Breadcrumb"
         className="mb-6 sm:mb-8 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted"
       >
-        <Link href="/" className="inline-flex min-h-[44px] sm:min-h-0 sm:py-1 items-center hover:text-espresso">
+        <Link href="/" className="inline-flex min-h-[44px] lg:min-h-0 lg:py-1 items-center hover:text-espresso">
           Home
         </Link>
         <span>/</span>
-        <Link href="/collections/all" className="inline-flex min-h-[44px] sm:min-h-0 sm:py-1 items-center hover:text-espresso">
-          Collections
+        <Link href="/collections/all" className="inline-flex min-h-[44px] lg:min-h-0 lg:py-1 items-center hover:text-espresso">
+          Shop
         </Link>
         <span>/</span>
         <span className="min-w-0 truncate text-espresso">{product.name}</span>
       </nav>
 
       {/* Main PDP Grid */}
-      <div className="grid grid-cols-1 gap-8 sm:gap-10 lg:grid-cols-12 lg:gap-12">
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-14">
         {/* Left: Portrait 3:4 Studio Gallery */}
         <div className="min-w-0 lg:col-span-7 lg:sticky lg:top-24 lg:self-start">
-          <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-12">
+          {/* Mobile Swipeable Scroll-Snap Carousel (< 640px) */}
+          <div className="relative sm:hidden">
+            <div
+              role="region"
+              aria-label={`${product.name} photo gallery`}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                if (el.clientWidth > 0) {
+                  const idx = Math.max(
+                    0,
+                    Math.min(angles.length - 1, Math.round(el.scrollLeft / el.clientWidth))
+                  );
+                  if (idx !== mobileSlideIndex) setMobileSlideIndex(idx);
+                }
+              }}
+              className="flex overflow-x-auto snap-x snap-mandatory scroll-smooth border border-hairline bg-studio [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {angles.map((angle, idx) => (
+                <div
+                  key={angle.key}
+                  className="relative aspect-[3/4] w-full shrink-0 snap-center bg-studio"
+                >
+                  <Image
+                    src={resolveImageSrc(angle.src)}
+                    alt={`${product.name} — ${angle.label}`}
+                    fill
+                    priority={idx === 0}
+                    sizes="100vw"
+                    onError={() => markImageFailed(angle.src)}
+                    className="object-cover"
+                  />
+                </div>
+              ))}
+            </div>
+            <span
+              aria-live="polite"
+              className="pointer-events-none absolute bottom-3 right-3 bg-alabaster/90 px-2.5 py-1 text-[11px] font-medium text-espresso tabular-nums"
+            >
+              {mobileSlideIndex + 1} / {angles.length}
+            </span>
+          </div>
+
+          {/* Desktop Studio Gallery (>= 640px) */}
+          <div className="hidden sm:grid sm:grid-cols-12 sm:gap-4">
             {/* Thumbnails */}
-            <div className="order-2 grid grid-cols-3 gap-2.5 sm:order-1 sm:col-span-2 sm:flex sm:flex-col sm:gap-3">
+            <div className="sm:col-span-2 flex flex-col gap-3">
               {angles.map((angle) => (
                 <button
                   key={angle.key}
                   type="button"
+                  aria-label={`View ${angle.label.toLowerCase()}`}
                   aria-pressed={activeAngle === angle.key}
                   onClick={() => setActiveAngle(angle.key)}
                   className={`group relative aspect-[3/4] w-full overflow-hidden border bg-studio transition-colors duration-150 ${
@@ -272,33 +333,29 @@ export function ProductDetailClient({
                   }`}
                 >
                   <Image
-                    src={angle.src}
+                    src={resolveImageSrc(angle.src)}
                     alt={`${product.name} — ${angle.label}`}
                     fill
-                    sizes="(max-width: 640px) 30vw, 120px"
+                    sizes="120px"
+                    onError={() => markImageFailed(angle.src)}
                     className="object-cover"
                   />
-                  <span className="absolute inset-x-0 bottom-0 bg-alabaster/90 py-1 text-[10px] font-medium text-espresso">
-                    {angle.label.replace(" view", "")}
-                  </span>
                 </button>
               ))}
             </div>
 
             {/* Primary 3:4 Portrait Stage */}
-            <div className="order-1 sm:order-2 sm:col-span-10">
+            <div className="sm:col-span-10">
               <div className="relative aspect-[3/4] w-full lg:max-w-[calc((100svh-7.5rem)*0.75)] overflow-hidden border border-hairline bg-studio">
                 <Image
-                  src={activeImageSrc}
+                  src={resolveImageSrc(activeImageSrc)}
                   alt={`${product.name} — ${activeAngleObj.label}`}
                   fill
                   priority
-                  sizes="(max-width: 1024px) 100vw, 52vw"
+                  sizes="(max-width: 1024px) 80vw, 52vw"
+                  onError={() => markImageFailed(activeImageSrc)}
                   className="object-cover"
                 />
-                <span className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 bg-alabaster/90 px-2.5 py-1 sm:px-3 text-[11px] font-medium text-ink-secondary">
-                  {activeAngleObj.label}
-                </span>
               </div>
             </div>
           </div>
@@ -312,11 +369,11 @@ export function ProductDetailClient({
               {product.productCode}
             </span>
             <span className="text-xs text-ink-muted">
-              {product.collectionName} · {product.category}
+              {product.category}
             </span>
           </div>
 
-          <h1 className="mt-4 font-serif text-3xl sm:text-4xl font-light text-espresso">
+          <h1 className="mt-5 font-serif text-3xl sm:text-4xl font-light text-espresso">
             {product.name}
           </h1>
 
@@ -327,22 +384,22 @@ export function ProductDetailClient({
             </span>
             {currency !== "GHS" && (
               <span className="text-xs text-ink-muted tabular-nums">
-                Base settlement: {formatGHS(product.priceGHS)}
+                Charged in GHS: {formatGHS(product.priceGHS)}
               </span>
             )}
           </div>
 
-          <p className="mt-4 sm:mt-5 text-sm leading-relaxed text-ink-secondary">
+          <p className="mt-5 text-sm leading-relaxed text-ink-secondary">
             {product.description}
           </p>
 
           {/* Color Selector */}
-          <div className="mt-7 sm:mt-8 border-t border-hairline pt-6">
+          <div className="mt-8 border-t border-hairline pt-6">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-ink-muted">Colorway</span>
+              <span className="text-ink-muted">Color</span>
               <span className="font-medium text-espresso">{currentVariant?.colorName}</span>
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2.5 sm:gap-3">
+            <div className="mt-3 flex flex-wrap items-center gap-3">
               {product.variants.map((variant, idx) => (
                 <button
                   key={variant.colorName}
@@ -350,7 +407,7 @@ export function ProductDetailClient({
                   aria-pressed={selectedColorIndex === idx}
                   onClick={() => handleSelectColorway(idx)}
                   aria-label={`Select color ${variant.colorName}`}
-                  className={`flex min-h-[44px] items-center gap-2 border px-3 py-2 text-xs transition-colors duration-150 ${
+                  className={`flex min-h-[44px] items-center gap-2 border px-3.5 py-2 text-xs transition-colors duration-150 ${
                     selectedColorIndex === idx
                       ? "border-espresso bg-studio text-espresso font-medium"
                       : "border-hairline bg-alabaster text-ink-secondary hover:border-espresso"
@@ -367,8 +424,8 @@ export function ProductDetailClient({
           </div>
 
           {/* Size Selector */}
-          <div className="mt-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="mt-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <span className="text-xs text-ink-muted">Size</span>
                 <div className="inline-flex border border-hairline bg-studio text-[11px]">
@@ -378,7 +435,7 @@ export function ProductDetailClient({
                       type="button"
                       aria-pressed={sizeUnit === unit}
                       onClick={() => setSizeUnit(unit)}
-                      className={`min-h-[44px] sm:min-h-[36px] min-w-[44px] sm:min-w-[36px] px-2.5 font-medium transition-colors duration-150 ${
+                      className={`min-h-[44px] lg:min-h-[36px] min-w-[44px] lg:min-w-[36px] px-2.5 font-medium transition-colors duration-150 ${
                         sizeUnit === unit
                           ? "bg-espresso text-alabaster"
                           : "text-ink-secondary hover:text-espresso"
@@ -390,31 +447,17 @@ export function ProductDetailClient({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSizeGuideTab("scan");
-                    setSizeGuideOpen(true);
-                  }}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-medium text-coffee hover:underline"
-                >
-                  <Camera size={16} strokeWidth={1.5} />
-                  <span>Scan my foot</span>
-                </button>
-                <span className="text-hairline" aria-hidden="true">|</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSizeGuideTab("chart");
-                    setSizeGuideOpen(true);
-                  }}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 text-xs text-ink-secondary hover:text-espresso"
-                >
-                  <Ruler size={16} strokeWidth={1.5} />
-                  <span>Size chart</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSizeGuideTab("scan");
+                  setSizeGuideOpen(true);
+                }}
+                className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-medium text-coffee hover:underline underline-offset-4"
+              >
+                <Ruler size={16} strokeWidth={1.5} />
+                <span>Size guide</span>
+              </button>
             </div>
 
             {/* Saved Foot Fit Recommendation Banner */}
@@ -493,17 +536,17 @@ export function ProductDetailClient({
             )}
 
             {/* Live Stock / Low-Stock Indicator */}
-            <div className="mt-3 text-xs tabular-nums" aria-live="polite">
+            <div className="mt-4 text-xs tabular-nums" aria-live="polite">
               {currentStock === 0 ? (
                 <span className="text-red-700 font-medium">
-                  Out of stock in EU {selectedSize} — leave your email below for restock notice
+                  Sold out in EU {selectedSize}. Enter your email below for restock updates.
                 </span>
               ) : currentStock <= 3 ? (
                 <span className="text-coffee font-medium">
-                  Only {currentStock} {currentStock === 1 ? "pair" : "pairs"} left in EU {selectedSize}
+                  Only {currentStock} left in EU {selectedSize}
                 </span>
               ) : (
-                <span className="text-ink-muted">In stock · Ready for dispatch from Accra</span>
+                <span className="text-ink-muted">In stock · Ready to ship from Accra</span>
               )}
             </div>
 
@@ -511,13 +554,13 @@ export function ProductDetailClient({
             {currentStock === 0 && (
               <form
                 onSubmit={handleRestockSubmit}
-                className="mt-4 border border-hairline bg-beige/40 p-4 space-y-2.5"
+                className="mt-5 border border-hairline bg-beige/40 p-5 space-y-3"
               >
                 <div className="flex items-center gap-2 text-xs font-medium text-espresso">
                   <Bell size={16} strokeWidth={1.5} className="text-coffee shrink-0" />
-                  <span className="tabular-nums">Notify me when EU {selectedSize} returns</span>
+                  <span className="tabular-nums">Email me when EU {selectedSize} is back</span>
                 </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="flex flex-col gap-2.5 sm:flex-row">
                   <label htmlFor="restock-email" className="sr-only">
                     Email address for restock alert
                   </label>
@@ -528,12 +571,12 @@ export function ProductDetailClient({
                     value={restockEmail}
                     onChange={(e) => setRestockEmail(e.target.value)}
                     placeholder="Email address"
-                    className="h-11 min-w-0 flex-1 border border-hairline bg-studio px-3 text-xs text-espresso focus:border-espresso focus:outline-none"
+                    className="w-full min-h-11 flex-none sm:flex-1 min-w-0 border border-hairline bg-studio px-3 text-base sm:text-xs text-espresso focus:border-espresso focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={restockSubmitting}
-                    className="h-11 bg-espresso px-4 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="min-h-11 bg-espresso px-5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
                   >
                     {restockSubmitting ? "Saving..." : "Notify me"}
                   </button>
@@ -553,39 +596,14 @@ export function ProductDetailClient({
             )}
           </div>
 
-          {/* Quantity & Primary Actions */}
-          <div className="mt-8 space-y-3">
-            <div className="flex gap-3">
-              {currentStock > 0 && (
-                <div className="flex h-12 shrink-0 items-center border border-hairline bg-studio">
-                  <button
-                    type="button"
-                    disabled={quantity <= 1}
-                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                    aria-label="Decrease quantity"
-                    className="flex h-full w-11 items-center justify-center text-espresso hover:bg-beige transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                  >
-                    <Minus size={16} strokeWidth={1.5} />
-                  </button>
-                  <span className="w-8 text-center text-sm font-medium text-espresso tabular-nums">
-                    {quantity}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={quantity >= currentStock}
-                    onClick={() => setQuantity((q) => Math.min(currentStock, q + 1))}
-                    aria-label="Increase quantity"
-                    className="flex h-full w-11 items-center justify-center text-espresso hover:bg-beige transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                  >
-                    <Plus size={16} strokeWidth={1.5} />
-                  </button>
-                </div>
-              )}
-
+          {/* Primary Actions */}
+          <div className="mt-9 space-y-3.5">
+            <div className="flex items-stretch gap-3">
               <button
+                ref={primaryAddBtnRef}
                 type="button"
                 disabled={currentStock <= 0}
-                onClick={() => handleAddToBag(false)}
+                onClick={handleAddToBag}
                 className="flex h-12 flex-1 items-center justify-center gap-2 bg-espresso text-sm font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-espresso"
               >
                 {currentStock <= 0 ? (
@@ -599,32 +617,25 @@ export function ProductDetailClient({
                   <span>Add to bag</span>
                 )}
               </button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2">
-              <button
-                type="button"
-                disabled={currentStock <= 0}
-                onClick={() => handleAddToBag(true)}
-                className="h-12 border border-espresso bg-alabaster text-sm font-medium text-espresso hover:bg-beige transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-alabaster"
-              >
-                {currentStock <= 0 ? "Sold out" : "Buy now"}
-              </button>
 
               <button
                 type="button"
                 aria-pressed={saved}
+                aria-label={saved ? "Remove from wishlist" : "Save to wishlist"}
                 onClick={() => toggleWishlist(product._id)}
-                className="flex h-12 items-center justify-center gap-2 border border-hairline bg-studio text-sm font-medium text-espresso hover:border-espresso transition-colors duration-150"
+                className="flex h-12 w-12 shrink-0 items-center justify-center border border-hairline bg-studio text-espresso hover:border-espresso transition-colors duration-150"
               >
                 <Heart
-                  size={16}
+                  size={18}
                   strokeWidth={1.5}
                   className={saved ? "fill-coffee text-coffee" : ""}
                 />
-                <span>{saved ? "Saved to wishlist" : "Save to wishlist"}</span>
               </button>
             </div>
+
+            <p className="text-xs text-ink-muted">
+              Arrives in a SLIDESOL cotton dust bag &amp; rigid box.
+            </p>
 
             {/* Minimalist WhatsApp Inquiry Link */}
             <a
@@ -639,24 +650,24 @@ export function ProductDetailClient({
               className="flex min-h-[44px] w-full items-center justify-center gap-2 border-b border-hairline text-xs font-medium text-ink-secondary hover:text-espresso transition-colors duration-150"
             >
               <MessageCircle size={16} strokeWidth={1.5} />
-              <span>Inquire via WhatsApp</span>
+              <span>Ask on WhatsApp</span>
             </a>
           </div>
 
           {/* Accordion Tabs */}
-          <div className="mt-8 divide-y divide-hairline border-t border-b border-hairline">
+          <div className="mt-9 divide-y divide-hairline border-t border-b border-hairline">
             {[
               {
                 id: "details",
-                title: "Product details",
+                title: "Details",
                 content: (
                   <ul className="space-y-2 text-sm text-ink-secondary list-disc pl-4">
                     {(product.details.length > 0
                       ? product.details
                       : [
-                          "Hand-finished upper in earth-toned leather",
-                          "Anatomically sculpted footbed for warm-climate wear",
-                          "Delivered in an unbleached cotton SLIDESOL dust bag",
+                          "Leather upper",
+                          "Cushioned footbed",
+                          "Includes cotton dust bag",
                         ]
                     ).map((line) => (
                       <li key={line}>{line}</li>
@@ -666,29 +677,29 @@ export function ProductDetailClient({
               },
               {
                 id: "delivery",
-                title: "Ghana & international delivery",
+                title: "Delivery",
                 content: (
-                  <div className="space-y-2.5 text-sm text-ink-secondary leading-relaxed tabular-nums">
+                  <div className="space-y-3 text-sm text-ink-secondary leading-relaxed tabular-nums">
                     <p>
                       <strong className="font-medium text-espresso">Ghana (Speedaf):</strong>{" "}
-                      Greater Accra GHS 40 (1–2 business days), Kumasi GHS 50 (2–3 business days), Other Regions GHS 70 (2–4 business days). Provide your Landmark or GhanaPost GPS at checkout.
+                      Accra GHS 40 (1–2 days), Kumasi GHS 50 (2–3 days), other regions GHS 70 (2–4 days).
                     </p>
                     <p>
-                      <strong className="font-medium text-espresso">International (DHL Express):</strong>{" "}
-                      Dispatched from Accra across West Africa (GHS 350), UK &amp; Europe (GHS 550), North America (GHS 650), and Worldwide (GHS 750). Local destination customs duties, if applicable, are collected directly by DHL.
+                      <strong className="font-medium text-espresso">Worldwide (DHL):</strong>{" "}
+                      West Africa GHS 350, UK &amp; Europe GHS 550, North America GHS 650, Worldwide GHS 750. Local customs fees are paid to DHL.
                     </p>
                   </div>
                 ),
               },
               {
                 id: "stores",
-                title: "Store availability",
+                title: "In stores",
                 content: (
                   <div className="space-y-3 text-xs text-ink-secondary">
                     {SITE_CONFIG.stores.map((store) => (
                       <div
                         key={store.id}
-                        className="flex items-start justify-between gap-3 border-b border-hairline pb-2.5 last:border-b-0 last:pb-0"
+                        className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3 border-b border-hairline pb-2.5 last:border-b-0 last:pb-0"
                       >
                         <div className="flex items-start gap-2">
                           <MapPin size={16} strokeWidth={1.5} className="mt-0.5 text-coffee shrink-0" />
@@ -697,26 +708,26 @@ export function ProductDetailClient({
                             <p className="text-ink-muted">{store.address}</p>
                           </div>
                         </div>
-                        <span className="shrink-0 font-medium text-coffee">
-                          {currentStock > 0 ? "Available" : "Check desk"}
+                        <span className="shrink-0 font-medium text-coffee sm:text-right">
+                          Accra stock · Call store to confirm size
                         </span>
                       </div>
                     ))}
                     <Link
                       href="/stores"
-                      className="inline-flex min-h-[44px] sm:min-h-0 sm:pt-1 items-center font-medium text-espresso underline underline-offset-4 hover:text-coffee"
+                      className="inline-flex min-h-[44px] lg:min-h-0 lg:pt-1 items-center font-medium text-espresso underline underline-offset-4 hover:text-coffee"
                     >
-                      View all stores &amp; map directions
+                      See store locations
                     </Link>
                   </div>
                 ),
               },
               {
                 id: "returns",
-                title: "Returns & exchanges",
+                title: "Returns",
                 content: (
                   <p className="text-sm text-ink-secondary leading-relaxed tabular-nums">
-                    Unworn slippers in original packaging may be returned or exchanged for another size within 14 days of delivery. Start a self-service request anytime inside My SLIDESOL.
+                    Return or exchange unworn slippers within 14 days inside My SLIDESOL.
                   </p>
                 ),
               },
@@ -758,30 +769,27 @@ export function ProductDetailClient({
 
       {/* Recently Viewed (from localStorage) */}
       {recentExcludingCurrent.length > 0 && (
-        <section className="mt-16 sm:mt-24 border-t border-hairline pt-12 sm:pt-14">
-          <p className="text-xs font-medium text-ink-muted">Your browsing archive</p>
-          <h2 className="mt-1 font-serif text-2xl sm:text-3xl font-normal text-espresso">
+        <section className="mt-16 sm:mt-24 border-t border-hairline pt-12 sm:pt-16">
+          <h2 className="font-serif text-2xl sm:text-3xl font-light text-espresso">
             Recently viewed
           </h2>
-          <div className="mt-6 sm:mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 lg:grid-cols-5">
+          <div className="mt-8 grid grid-cols-2 gap-x-5 gap-y-10 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-5">
             {recentExcludingCurrent.slice(0, 5).map((item) => (
               <Link key={item.slug} href={`/product/${item.slug}`} className="group block min-w-0">
                 <div className="relative aspect-[3/4] border border-hairline bg-studio overflow-hidden">
                   <Image
-                    src={item.image}
+                    src={resolveImageSrc(item.image)}
                     alt={item.name}
                     fill
                     sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
+                    onError={() => markImageFailed(item.image)}
                     className="object-cover transition-transform duration-500 ease-editorial group-hover:scale-[1.03]"
                   />
                 </div>
-                <p className="mt-2.5 text-[10px] sm:text-[11px] font-medium tracking-wider text-ink-muted uppercase tabular-nums">
-                  {item.productCode}
-                </p>
-                <p className="mt-0.5 text-[13px] sm:text-sm font-medium text-espresso truncate group-hover:text-coffee">
+                <p className="mt-3 text-sm font-medium text-espresso truncate group-hover:text-coffee">
                   {item.name}
                 </p>
-                <p className="text-xs text-ink-secondary tabular-nums">
+                <p className="mt-1 text-xs text-ink-secondary tabular-nums">
                   {formatMoney(item.priceGHS, currency)}
                 </p>
               </Link>
@@ -792,14 +800,13 @@ export function ProductDetailClient({
 
       {/* Related Products */}
       {relatedProducts.length > 0 && (
-        <section className="mt-16 sm:mt-24 border-t border-hairline pt-12 sm:pt-14">
-          <p className="text-xs font-medium text-ink-muted">Paired from the archive</p>
-          <h2 className="mt-1 font-serif text-2xl sm:text-3xl font-normal text-espresso">
-            Related slippers
+        <section className="mt-16 sm:mt-24 border-t border-hairline pt-12 sm:pt-16">
+          <h2 className="font-serif text-2xl sm:text-3xl font-light text-espresso">
+            You may also like
           </h2>
-          <div className="mt-6 sm:mt-8 grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 sm:gap-y-12 lg:grid-cols-4">
+          <div className="mt-8 grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 sm:gap-y-14 lg:grid-cols-4">
             {relatedProducts.slice(0, 4).map((p) => (
-              <ProductCard key={p.productCode} product={p} />
+              <ProductCard key={p._id} product={p} />
             ))}
           </div>
         </section>
@@ -897,14 +904,14 @@ export function ProductDetailClient({
                       <Link
                         href={`/collections/all?size=${encodeURIComponent(scanUnavailableNotice.euSize)}`}
                         onClick={() => setSizeGuideOpen(false)}
-                        className="font-medium text-coffee underline underline-offset-2"
+                        className="inline-flex min-h-[44px] items-center font-medium text-coffee underline underline-offset-2"
                       >
-                        Browse slippers in EU {scanUnavailableNotice.euSize}
+                        Browse EU {scanUnavailableNotice.euSize}
                       </Link>
                       <button
                         type="button"
                         onClick={() => setScanUnavailableNotice(null)}
-                        className="text-ink-secondary hover:text-espresso"
+                        className="inline-flex min-h-[44px] items-center px-2 text-ink-secondary hover:text-espresso"
                       >
                         Dismiss
                       </button>
@@ -973,23 +980,23 @@ export function ProductDetailClient({
                 role="tabpanel"
                 aria-labelledby="size-guide-tab-chart"
               >
-                <div className="mt-5 grid grid-cols-1 gap-4 bg-beige/45 p-4 text-xs leading-relaxed text-ink-secondary sm:grid-cols-3">
+                <div className="mt-5 grid grid-cols-1 gap-4 bg-beige/45 p-5 text-xs leading-relaxed text-ink-secondary sm:grid-cols-3">
                   <div>
-                    <p className="font-medium text-espresso">1. Trace flat</p>
+                    <p className="font-medium text-espresso">1. Stand on paper</p>
                     <p className="mt-1">
-                      Stand barefoot with your heel lightly touching a wall on a blank sheet of paper.
+                      Stand barefoot with your heel against a wall.
                     </p>
                   </div>
                   <div>
-                    <p className="font-medium text-espresso">2. Measure length</p>
+                    <p className="font-medium text-espresso">2. Measure in cm</p>
                     <p className="mt-1">
-                      Mark the tip of your longest toe and measure heel-to-toe in centimeters (CM).
+                      Measure from your heel to your longest toe.
                     </p>
                   </div>
                   <div>
-                    <p className="font-medium text-espresso">3. Open-toe fit</p>
+                    <p className="font-medium text-espresso">3. Between sizes</p>
                     <p className="mt-1">
-                      If you fall between two sizes or have a wide instep, step up one EU size for relaxed heel clearance.
+                      Choose the larger EU size for comfort.
                     </p>
                   </div>
                 </div>
@@ -1020,6 +1027,38 @@ export function ProductDetailClient({
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {/* Sticky Mobile PDP Buy Bar (< 1024px) */}
+      {showStickyBuyBar && !sizeGuideOpen && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-alabaster px-6 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
+          <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4">
+            <div className="min-w-0 tabular-nums">
+              <p className="text-xs text-ink-muted truncate">
+                {selectedSize ? `EU ${selectedSize}` : currentVariant?.colorName}
+              </p>
+              <p className="text-sm font-medium text-espresso">
+                {formatMoney(product.priceGHS, currency)}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={currentStock <= 0}
+              onClick={handleAddToBag}
+              className="flex h-11 min-w-[148px] shrink-0 items-center justify-center gap-2 bg-espresso px-5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-espresso"
+            >
+              {currentStock <= 0 ? (
+                <span>Sold out</span>
+              ) : addedNotice ? (
+                <>
+                  <Check size={16} strokeWidth={1.5} />
+                  <span>Added to bag</span>
+                </>
+              ) : (
+                <span>Add to bag</span>
+              )}
+            </button>
           </div>
         </div>
       )}

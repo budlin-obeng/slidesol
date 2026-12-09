@@ -11,9 +11,12 @@ import {
   Globe,
   Store,
   Clock,
+  MessageCircle,
 } from "lucide-react";
 import { useStore } from "@/components/providers/StoreProvider";
 import { formatGHS } from "@/lib/currency";
+import { safeFetchJson } from "@/lib/http";
+import { SITE_CONFIG } from "@/lib/site-config";
 
 const TRACK_HANDOFF_KEY = "slidesol_track_handoff";
 
@@ -80,24 +83,23 @@ function TrackOrderContent() {
       if (!cleanOrd || (!cleanCtc && !allowSessionOnly)) return;
       setLoading(true);
       setError("");
-      try {
-        const res = await fetch("/api/track", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ orderNumber: cleanOrd, contact: cleanCtc }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setOrder(null);
-          setError(data.error || "Unable to find tracking details.");
-        } else {
-          setOrder(data.order);
-        }
-      } catch {
-        setError("Network error while looking up your order.");
-      } finally {
-        setLoading(false);
+      const { ok, data, error: fetchError } = await safeFetchJson<{
+        order?: TrackedOrder;
+        error?: string;
+      }>("/api/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderNumber: cleanOrd, contact: cleanCtc }),
+      });
+      if (!ok || !data?.order) {
+        setOrder(null);
+        setError(
+          data?.error || fetchError || "Unable to find tracking details."
+        );
+      } else {
+        setOrder(data.order);
       }
+      setLoading(false);
     },
     []
   );
@@ -184,24 +186,23 @@ function TrackOrderContent() {
     : "";
 
   return (
-    <div className="mx-auto max-w-[1120px] px-4 pt-24 pb-20 sm:px-6 sm:pt-28 sm:pb-24 lg:px-10">
+    <div className="mx-auto max-w-[1120px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
       <div className="border-b border-hairline pb-6 sm:pb-8">
-        <p className="text-xs font-medium text-ink-muted">Unified tracking</p>
+        <p className="text-xs font-medium text-ink-muted">Order tracking</p>
         <h1 className="mt-2 font-serif text-3xl font-light text-espresso sm:text-4xl lg:text-5xl">
-          Track your SLIDESOL order
+          Track your order
         </h1>
         <p className="mt-3 max-w-xl text-sm leading-relaxed text-ink-secondary">
           Enter your order number (e.g.{" "}
-          <span className="tabular-nums text-espresso">SLD-2026-1042</span>)
-          alongside the email or phone number used at checkout to follow every
-          Speedaf, DHL, or in-store pickup milestone.
+          <span className="tabular-nums text-espresso">SLD-2026-XXXXXX</span>) and
+          checkout email or phone to see live delivery updates.
         </p>
       </div>
 
       {/* Lookup Form */}
       <form
         onSubmit={handleSubmit}
-        className="mt-6 sm:mt-8 grid grid-cols-1 gap-4 border border-hairline bg-studio p-4 sm:p-6 md:grid-cols-12"
+        className="mt-6 sm:mt-8 grid grid-cols-1 gap-4 border border-hairline bg-studio p-5 sm:p-6 md:grid-cols-12 md:items-end"
       >
         <div className="md:col-span-4">
           <label
@@ -216,8 +217,8 @@ function TrackOrderContent() {
             required
             value={orderNumber}
             onChange={(e) => setOrderNumber(e.target.value)}
-            placeholder="SLD-2026-1042"
-            className="h-11 w-full border border-hairline bg-alabaster px-3.5 text-sm uppercase text-espresso tabular-nums focus:border-espresso focus:outline-none"
+            placeholder="SLD-2026-XXXXXX"
+            className="h-11 w-full border border-hairline bg-alabaster px-3.5 text-base sm:text-sm uppercase text-espresso tabular-nums focus:border-espresso focus:outline-none"
           />
         </div>
 
@@ -227,8 +228,8 @@ function TrackOrderContent() {
             className="mb-1.5 block text-xs font-medium text-ink-muted"
           >
             {isSignedIn
-              ? "Email or phone number (optional for your orders)"
-              : "Email or phone number"}
+              ? "Email or phone (optional for your orders)"
+              : "Email or phone"}
           </label>
           <input
             id="track-contact"
@@ -238,10 +239,10 @@ function TrackOrderContent() {
             onChange={(e) => setContact(e.target.value)}
             placeholder={
               isSignedIn
-                ? "Leave blank for orders on your signed-in account"
-                : "abena@example.com or +233..."
+                ? "Optional for your signed-in orders"
+                : "you@example.com or +233..."
             }
-            className="h-11 w-full border border-hairline bg-alabaster px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+            className="h-11 w-full border border-hairline bg-alabaster px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
           />
         </div>
 
@@ -307,10 +308,10 @@ function TrackOrderContent() {
                 </p>
                 <p className="mt-0.5 text-ink-secondary">
                   {order.payment.status === "Failed"
-                    ? "Payment for this order was not completed. Please place a new checkout or contact Client Services if you believe you were debited."
+                    ? "Payment was not completed. Try checkout again or message us if you were charged."
                     : isPickup
-                      ? "Payment confirmation is pending. Boutique pickup preparation begins automatically once Paystack settlement is confirmed."
-                      : "Payment confirmation is pending. Order packing and courier dispatch begin automatically once Paystack settlement is confirmed."}
+                      ? "Waiting for Paystack payment. We will prepare your pair for pickup once confirmed."
+                      : "Waiting for Paystack payment. We will pack your pair once confirmed."}
                 </p>
               </div>
             </div>
@@ -325,11 +326,11 @@ function TrackOrderContent() {
                     {order.orderNumber}
                   </p>
                   <p className="mt-1 font-serif text-xl sm:text-2xl text-espresso">
-                    Fulfillment timeline
+                    Order updates
                   </p>
                   <p className="mt-1 text-xs font-medium text-coffee tabular-nums">
-                    {completedMilestones} of {totalMilestones} milestones
-                    completed · Current stage: {latestStage}
+                    {completedMilestones} of {totalMilestones} steps complete ·{" "}
+                    {latestStage}
                   </p>
                 </div>
                 <div className="text-left sm:text-right text-xs">
@@ -441,7 +442,7 @@ function TrackOrderContent() {
                 <dl className="space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-4">
                     <dt className="shrink-0 text-ink-muted">
-                      {isPickup ? "Fulfillment method" : "Courier"}
+                      {isPickup ? "Method" : "Courier"}
                     </dt>
                     <dd className="font-medium text-espresso text-right">
                       {isPickup ? "In-store pickup" : order.courier}
@@ -471,10 +472,10 @@ function TrackOrderContent() {
                     <>
                       <div className="flex items-start justify-between gap-4">
                         <dt className="shrink-0 text-ink-muted">
-                          Waybill / tracking
+                          Tracking number
                         </dt>
                         <dd className="font-medium text-espresso tabular-nums text-right break-all">
-                          {order.trackingNumber || "Assigned upon packing"}
+                          {order.trackingNumber || "Added once packed"}
                         </dd>
                       </div>
                       <div className="flex items-start justify-between gap-4">
@@ -492,7 +493,7 @@ function TrackOrderContent() {
 
                   <div className="flex items-start justify-between gap-4">
                     <dt className="shrink-0 text-ink-muted">
-                      {isPickup ? "Pickup readiness" : "Estimated window"}
+                      {isPickup ? "Ready in" : "Estimated delivery"}
                     </dt>
                     <dd className="text-espresso text-right tabular-nums">
                       {order.estimatedDelivery}
@@ -558,10 +559,10 @@ function TrackOrderContent() {
               </div>
 
               <div className="border border-hairline bg-beige/40 p-5 text-xs text-ink-secondary">
-                <p className="font-medium text-espresso">Need assistance?</p>
+                <p className="font-medium text-espresso">Need help?</p>
                 <p className="mt-1.5 leading-relaxed">
-                  Review your full itemized receipt in My SLIDESOL or reach our
-                  Client Services team for courier or pickup coordination.
+                  View your full receipt in My SLIDESOL or message our team for
+                  delivery help.
                 </p>
                 <div className="mt-4 flex flex-wrap gap-3">
                   <Link
@@ -577,6 +578,17 @@ function TrackOrderContent() {
                     Contact Client Services
                   </Link>
                 </div>
+                <a
+                  href={`https://wa.me/${SITE_CONFIG.contact.whatsappNumber}?text=${encodeURIComponent(
+                    `Hello SLIDESOL Client Services, I need help with order ${order.orderNumber}.`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 border-t border-hairline pt-3 text-xs font-medium text-ink-secondary hover:text-espresso transition-colors duration-150"
+                >
+                  <MessageCircle size={16} strokeWidth={1.5} />
+                  <span>Ask about this order on WhatsApp</span>
+                </a>
               </div>
             </div>
           </div>
@@ -590,7 +602,7 @@ export default function TrackPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-[1120px] px-4 pt-24 pb-20 sm:px-6 sm:pt-28 sm:pb-24 lg:px-10 text-sm text-ink-secondary">
+        <div className="mx-auto max-w-[1120px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10 text-sm text-ink-secondary">
           Loading tracking view...
         </div>
       }

@@ -65,7 +65,7 @@ export default function FaqPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1040px] px-4 pt-24 pb-20 sm:px-6 sm:pt-28 sm:pb-24 lg:px-10">
+    <div className="mx-auto max-w-[1040px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(faqJsonLd) }}
@@ -75,25 +75,25 @@ export default function FaqPage() {
         dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbJsonLd) }}
       />
 
-      <div className="border-b border-hairline pb-6 sm:pb-8">
-        <p className="text-xs font-medium text-ink-muted">Client services</p>
+      <div className="border-b border-hairline pb-8">
+        <p className="text-xs font-medium text-ink-muted">Help</p>
         <h1 className="mt-2 font-serif text-3xl font-light text-espresso sm:text-4xl lg:text-5xl">
-          Frequently asked questions
+          Questions &amp; answers
         </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-secondary">
-          Clear answers on Speedaf Ghana delivery, DHL international express, Paystack payments, slipper sizing, and returns.
+        <p className="mt-3 max-w-xl text-sm leading-relaxed text-ink-secondary">
+          Quick answers on delivery, Paystack payments, sizing, and returns.
         </p>
       </div>
 
-      <div className="mt-8">
+      <div className="mt-10">
         <FaqClient />
       </div>
 
-      <div className="mt-12 flex flex-col gap-4 border border-hairline bg-beige/40 p-6 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-14 flex flex-col gap-5 border border-hairline bg-beige/40 p-6 sm:p-8 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="font-serif text-xl text-espresso">Still have a question?</p>
-          <p className="mt-1 text-xs text-ink-secondary">
-            Reach our Accra client desk via WhatsApp, phone, or email.
+          <p className="font-serif text-xl text-espresso">Still need help?</p>
+          <p className="mt-1.5 text-xs text-ink-secondary">
+            Message our Accra team on WhatsApp, phone, or email.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -101,13 +101,13 @@ export default function FaqPage() {
             href="/client-services"
             className="inline-flex h-11 items-center justify-center bg-espresso px-6 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150"
           >
-            Contact client services
+            Contact us
           </Link>
           <Link
             href="/fit-finder"
             className="inline-flex h-11 items-center justify-center border border-espresso bg-studio px-6 text-xs font-medium text-espresso hover:bg-beige transition-colors duration-150"
           >
-            Open foot scanner
+            Foot scanner
           </Link>
         </div>
       </div>

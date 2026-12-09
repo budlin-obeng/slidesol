@@ -58,23 +58,28 @@ function sanitizeOrderReceipt(order: IOrder) {
   };
 }
 
+const NO_STORE_PRIVATE_HEADERS = {
+  "Cache-Control": "no-store, private",
+};
+
+function jsonNoStore(body: unknown, status = 200) {
+  return NextResponse.json(body, { status, headers: NO_STORE_PRIVATE_HEADERS });
+}
+
 const OVERSOLD_VERIFY_ERROR =
   "Your payment was received, but one or more sizes sold out during checkout. Client Services will contact you immediately for a priority refund or alternative size.";
 
 async function verifyReference(reference: string) {
   const trimmedRef = reference.trim();
   if (!trimmedRef) {
-    return NextResponse.json(
-      { error: "Missing Paystack reference." },
-      { status: 400 }
-    );
+    return jsonNoStore({ error: "Missing Paystack reference." }, 400);
   }
 
   const secretKey = (process.env.PAYSTACK_SECRET_KEY || "").trim();
   if (!secretKey || isPlaceholderValue(secretKey)) {
-    return NextResponse.json(
+    return jsonNoStore(
       { error: "Payment verification is currently unavailable." },
-      { status: 503 }
+      503
     );
   }
 
@@ -84,14 +89,11 @@ async function verifyReference(reference: string) {
       "payment.paystackReference": trimmedRef,
     });
     if (!order) {
-      return NextResponse.json(
-        { error: "Order not found for this reference." },
-        { status: 404 }
-      );
+      return jsonNoStore({ error: "Order not found for this reference." }, 404);
     }
 
     if (order.oversoldRefundRequired) {
-      return NextResponse.json({
+      return jsonNoStore({
         verified: false,
         oversold: true,
         error: OVERSOLD_VERIFY_ERROR,
@@ -100,7 +102,7 @@ async function verifyReference(reference: string) {
     }
 
     if (order.payment.status === "Paid" && order.inventoryDecremented) {
-      return NextResponse.json({
+      return jsonNoStore({
         verified: true,
         order: sanitizeOrderReceipt(order),
       });
@@ -117,9 +119,9 @@ async function verifyReference(reference: string) {
     const verifyJson = await verifyRes.json();
 
     if (!verifyRes.ok || !verifyJson?.status || !verifyJson?.data) {
-      return NextResponse.json(
+      return jsonNoStore(
         { error: "Paystack verification could not be completed." },
-        { status: 400 }
+        400
       );
     }
 
@@ -128,12 +130,30 @@ async function verifyReference(reference: string) {
     const txCurrency = String(tx.currency || "").toUpperCase();
     const txAmount = Number(tx.amount);
     const expectedAmountPesewas = Math.round(order.pricing.totalGHS * 100);
+    const txDomain =
+      tx.domain !== undefined && tx.domain !== null
+        ? String(tx.domain).trim().toLowerCase()
+        : "";
+    const metaOrderNumber =
+      tx.metadata?.orderNumber !== undefined && tx.metadata?.orderNumber !== null
+        ? String(tx.metadata.orderNumber).trim().toUpperCase()
+        : "";
+
+    const domainValid =
+      process.env.NODE_ENV !== "production" ||
+      !txDomain ||
+      txDomain === "live";
+    const metadataValid =
+      !metaOrderNumber ||
+      metaOrderNumber === order.orderNumber.toUpperCase();
 
     if (
       txStatus === "success" &&
       txCurrency === "GHS" &&
       Number.isFinite(txAmount) &&
-      txAmount === expectedAmountPesewas
+      txAmount === expectedAmountPesewas &&
+      domainValid &&
+      metadataValid
     ) {
       const { order: finalized, oversold } = await finalizePaidOrder({
         paystackReference: trimmedRef,
@@ -141,14 +161,14 @@ async function verifyReference(reference: string) {
       });
 
       if (!finalized) {
-        return NextResponse.json(
+        return jsonNoStore(
           { error: "Order not found for this reference." },
-          { status: 404 }
+          404
         );
       }
 
       if (oversold || finalized.oversoldRefundRequired) {
-        return NextResponse.json({
+        return jsonNoStore({
           verified: false,
           oversold: true,
           error: OVERSOLD_VERIFY_ERROR,
@@ -156,14 +176,14 @@ async function verifyReference(reference: string) {
         });
       }
 
-      return NextResponse.json({
+      return jsonNoStore({
         verified: true,
         order: sanitizeOrderReceipt(finalized),
       });
     }
 
     if (PENDING_STATES.has(txStatus)) {
-      return NextResponse.json(
+      return jsonNoStore(
         {
           verified: false,
           pending: true,
@@ -172,7 +192,7 @@ async function verifyReference(reference: string) {
             "Payment has not been completed yet. Finish checkout on Paystack or retry shortly.",
           order: sanitizeOrderReceipt(order),
         },
-        { status: 202 }
+        202
       );
     }
 
@@ -181,31 +201,31 @@ async function verifyReference(reference: string) {
         order.payment.status = "Failed";
         await order.save();
       }
-      return NextResponse.json(
+      return jsonNoStore(
         {
           verified: false,
           error: `Payment was not completed (${txStatus}).`,
         },
-        { status: 400 }
+        400
       );
     }
 
-    // Amount or currency mismatch on a "success" transaction, or unrecognized state
+    // Amount, currency, domain, or metadata mismatch on a "success" transaction, or unrecognized state
     console.error(
-      `[Paystack Verify Mismatch] order=${order.orderNumber} status=${txStatus} currency=${txCurrency} amount=${txAmount} expected=${expectedAmountPesewas}`
+      `[Paystack Verify Mismatch] order=${order.orderNumber} status=${txStatus} currency=${txCurrency} amount=${txAmount} expected=${expectedAmountPesewas} domain=${txDomain || "n/a"} metaOrder=${metaOrderNumber || "n/a"}`
     );
-    return NextResponse.json(
+    return jsonNoStore(
       {
         verified: false,
         error: "Transaction verification did not match the order total.",
       },
-      { status: 400 }
+      400
     );
   } catch (error) {
     console.error("Paystack verification error:", error);
-    return NextResponse.json(
+    return jsonNoStore(
       { error: "Unable to verify payment right now. Please try again shortly." },
-      { status: 500 }
+      500
     );
   }
 }
@@ -226,10 +246,7 @@ export async function POST(request: NextRequest) {
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json(
-      { error: "Invalid request payload." },
-      { status: 400 }
-    );
+    return jsonNoStore({ error: "Invalid request payload." }, 400);
   }
 
   return verifyReference(String(body?.reference || ""));

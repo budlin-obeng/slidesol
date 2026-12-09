@@ -16,6 +16,7 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  MessageCircle,
 } from "lucide-react";
 import { useStore } from "@/components/providers/StoreProvider";
 import {
@@ -26,9 +27,17 @@ import {
   canonicalizeGhanaRegion,
 } from "@/lib/shipping";
 import { formatGHS, formatMoney } from "@/lib/currency";
+import { safeFetchJson } from "@/lib/http";
 import { SITE_CONFIG } from "@/lib/site-config";
 
 const TRACK_HANDOFF_KEY = "slidesol_track_handoff";
+
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `sld-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
 
 function isValidPaystackUrl(urlStr: unknown): urlStr is string {
   if (typeof urlStr !== "string" || !urlStr) return false;
@@ -72,12 +81,15 @@ export default function CheckoutPage() {
   const [landmarkOrGps, setLandmarkOrGps] = useState("");
   const [streetAddress, setStreetAddress] = useState("");
   const [postalCode, setPostalCode] = useState("");
+  const [includeGiftNote, setIncludeGiftNote] = useState(false);
+  const [giftNote, setGiftNote] = useState("");
 
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
 
   const countryTouchedRef = useRef(false);
   const regionTouchedRef = useRef(false);
   const submittingRef = useRef(false);
+  const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
 
   const [reconcileWarnings, setReconcileWarnings] = useState<string[]>([]);
 
@@ -100,65 +112,97 @@ export default function CheckoutPage() {
   // Reconcile bag against live catalog prices & stock on mount
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/products", { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!data?.products || !Array.isArray(data.products)) return;
-        const result = reconcileBag(data.products);
-        if (result.warnings.length > 0) {
-          setReconcileWarnings(result.warnings);
-        }
-      })
-      .catch(() => {});
+    safeFetchJson<{
+      products?: Parameters<typeof reconcileBag>[0];
+    }>("/api/products", { signal: controller.signal }).then(({ ok, data }) => {
+      if (!ok || !data?.products || !Array.isArray(data.products)) return;
+      const result = reconcileBag(data.products);
+      if (result.warnings.length > 0) {
+        setReconcileWarnings(result.warnings);
+      }
+    });
     return () => controller.abort();
   }, [reconcileBag]);
 
   // Pre-fill signed-in customer details without overwriting user edits
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/auth/me", { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!data?.user) return;
-        setFullName((prev) => prev || data.user.fullName || "");
-        setEmail((prev) => prev || data.user.email || "");
-        setPhone((prev) => prev || data.user.phone || "");
-        setWhatsapp((prev) => prev || data.user.phone || "");
-        const defAddr =
-          data.user.savedAddresses?.find(
-            (a: { isDefault?: boolean }) => a.isDefault
-          ) || data.user.savedAddresses?.[0];
-        if (defAddr) {
-          if (!countryTouchedRef.current && defAddr.country) {
-            const isListed = (
-              SUPPORTED_COUNTRIES as readonly string[]
-            ).includes(defAddr.country);
-            if (isListed) {
-              setCountry(defAddr.country);
-            } else {
-              setCountry("Other International");
-              setCustomCountry((prev) => prev || defAddr.country);
-            }
+    safeFetchJson<{
+      user?: {
+        fullName?: string;
+        email?: string;
+        phone?: string;
+        savedAddresses?: {
+          isDefault?: boolean;
+          country?: string;
+          region?: string;
+          city?: string;
+          landmarkOrGps?: string;
+          streetAddress?: string;
+          postalCode?: string;
+        }[];
+      };
+    }>("/api/auth/me", { signal: controller.signal }).then(({ ok, data }) => {
+      if (!ok || !data?.user) return;
+      setFullName((prev) => prev || data.user?.fullName || "");
+      setEmail((prev) => prev || data.user?.email || "");
+      setPhone((prev) => prev || data.user?.phone || "");
+      setWhatsapp((prev) => prev || data.user?.phone || "");
+      const defAddr =
+        data.user.savedAddresses?.find((a) => a.isDefault) ||
+        data.user.savedAddresses?.[0];
+      if (defAddr) {
+        if (!countryTouchedRef.current && defAddr.country) {
+          const isListed = (
+            SUPPORTED_COUNTRIES as readonly string[]
+          ).includes(defAddr.country);
+          if (isListed) {
+            setCountry(defAddr.country);
+          } else {
+            setCountry("Other International");
+            setCustomCountry((prev) => prev || defAddr.country || "");
           }
-          if (!regionTouchedRef.current && defAddr.region) {
-            const validGhanaRegion = canonicalizeGhanaRegion(defAddr.region);
-            const addrIsGhana =
-              (defAddr.country || "Ghana").trim().toLowerCase() === "ghana";
-            if (validGhanaRegion) {
-              setRegion(validGhanaRegion);
-            } else if (addrIsGhana) {
-              setRegion(GHANA_REGIONS[0]);
-            }
-          }
-          setCity((prev) => prev || defAddr.city || "");
-          setLandmarkOrGps((prev) => prev || defAddr.landmarkOrGps || "");
-          setStreetAddress((prev) => prev || defAddr.streetAddress || "");
-          setPostalCode((prev) => prev || defAddr.postalCode || "");
         }
-      })
-      .catch(() => {});
+        if (!regionTouchedRef.current && defAddr.region) {
+          const validGhanaRegion = canonicalizeGhanaRegion(defAddr.region);
+          const addrIsGhana =
+            (defAddr.country || "Ghana").trim().toLowerCase() === "ghana";
+          if (validGhanaRegion) {
+            setRegion(validGhanaRegion);
+          } else if (addrIsGhana) {
+            setRegion(GHANA_REGIONS[0]);
+          }
+        }
+        setCity((prev) => prev || defAddr.city || "");
+        setLandmarkOrGps((prev) => prev || defAddr.landmarkOrGps || "");
+        setStreetAddress((prev) => prev || defAddr.streetAddress || "");
+        setPostalCode((prev) => prev || defAddr.postalCode || "");
+      }
+    });
     return () => controller.abort();
   }, []);
+
+  // Reset per-checkout-attempt Idempotency-Key whenever cart or address/order inputs change
+  const bagFingerprint = bag
+    .map((item) => `${item.productId}:${item.color}:${item.size}:${item.quantity}`)
+    .join("|");
+  useEffect(() => {
+    idempotencyKeyRef.current = generateIdempotencyKey();
+  }, [
+    bagFingerprint,
+    country,
+    customCountry,
+    deliveryMethod,
+    pickupStore,
+    region,
+    city,
+    landmarkOrGps,
+    streetAddress,
+    postalCode,
+    appliedPromo?.code,
+    includeGiftNote,
+    giftNote,
+  ]);
 
   // Keep applied promo synced with subtotal changes (debounced, never wiping on 429)
   const appliedPromoCode = appliedPromo?.code || "";
@@ -182,7 +226,12 @@ export default function CheckoutPage() {
     }
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetch("/api/discounts/validate", {
+      safeFetchJson<{
+        code?: string;
+        discountPercent?: number;
+        discountGHS?: number;
+        error?: string;
+      }>("/api/discounts/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -190,26 +239,26 @@ export default function CheckoutPage() {
           subtotalGHS: bagSubtotalGHS,
         }),
         signal: controller.signal,
-      })
-        .then((r) => r.json().then((d) => ({ ok: r.ok, status: r.status, d })))
-        .then(({ ok, status, d }) => {
-          if (!ok) {
-            if (status !== 429 && status < 500) {
-              setAppliedPromo(null);
-            }
-            setPromoError(
-              d.error || "Discount code no longer applies to your updated bag."
-            );
-          } else {
-            setPromoError("");
-            setAppliedPromo({
-              code: d.code,
-              discountPercent: d.discountPercent,
-              discountGHS: d.discountGHS,
-            });
+      }).then(({ ok, status, data, error: fetchError }) => {
+        if (controller.signal.aborted) return;
+        if (!ok) {
+          if (status !== 429 && status < 500) {
+            setAppliedPromo(null);
           }
-        })
-        .catch(() => {});
+          setPromoError(
+            data?.error ||
+              fetchError ||
+              "Discount code no longer applies to your updated bag."
+          );
+        } else if (data?.code) {
+          setPromoError("");
+          setAppliedPromo({
+            code: data.code,
+            discountPercent: data.discountPercent || 0,
+            discountGHS: data.discountGHS || 0,
+          });
+        }
+      });
     }, 350);
     return () => {
       clearTimeout(timer);
@@ -277,33 +326,32 @@ export default function CheckoutPage() {
     if (!promoInput.trim() || validatingPromo) return;
     setValidatingPromo(true);
     setPromoError("");
-    try {
-      const res = await fetch("/api/discounts/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: promoInput.trim(),
-          subtotalGHS: bagSubtotalGHS,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (res.status !== 429) {
-          setAppliedPromo(null);
-        }
-        setPromoError(data.error || "Invalid discount code.");
-      } else {
-        setAppliedPromo({
-          code: data.code,
-          discountPercent: data.discountPercent,
-          discountGHS: data.discountGHS,
-        });
+    const { ok, status, data, error: fetchError } = await safeFetchJson<{
+      code?: string;
+      discountPercent?: number;
+      discountGHS?: number;
+      error?: string;
+    }>("/api/discounts/validate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: promoInput.trim(),
+        subtotalGHS: bagSubtotalGHS,
+      }),
+    });
+    if (!ok) {
+      if (status !== 429) {
+        setAppliedPromo(null);
       }
-    } catch {
-      setPromoError("Could not validate discount code.");
-    } finally {
-      setValidatingPromo(false);
+      setPromoError(data?.error || fetchError || "Invalid discount code.");
+    } else if (data?.code) {
+      setAppliedPromo({
+        code: data.code,
+        discountPercent: data.discountPercent || 0,
+        discountGHS: data.discountGHS || 0,
+      });
     }
+    setValidatingPromo(false);
   }
 
   function handleRemovePromo() {
@@ -318,13 +366,13 @@ export default function CheckoutPage() {
 
     if (hasUnavailableItems) {
       setError(
-        "Please remove out-of-stock slippers or adjust quantities before proceeding to payment."
+        "Please remove out-of-stock items or lower quantities before paying."
       );
       return;
     }
 
     if (isOtherInternational && !customCountry.trim()) {
-      setError("Please enter your destination country name.");
+      setError("Please enter your country name.");
       return;
     }
 
@@ -335,9 +383,18 @@ export default function CheckoutPage() {
 
     let redirecting = false;
     try {
-      const res = await fetch("/api/orders", {
+      const { data, error: fetchError } = await safeFetchJson<{
+        authorizationUrl?: string;
+        orderNumber?: string;
+        paystackConfigured?: boolean;
+        order?: { orderNumber: string; totalGHS: number };
+        error?: string;
+      }>("/api/orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKeyRef.current,
+        },
         body: JSON.stringify({
           customer: {
             fullName: fullName.trim(),
@@ -366,13 +423,12 @@ export default function CheckoutPage() {
             quantity: item.quantity,
           })),
           discountCode: appliedPromo?.code || "",
+          giftNote: includeGiftNote ? giftNote.trim().slice(0, 180) : "",
           displayCurrency: currency,
         }),
       });
 
-      const data = await res.json();
-
-      if (data.authorizationUrl) {
+      if (data?.authorizationUrl) {
         if (!isValidPaystackUrl(data.authorizationUrl)) {
           setError(
             "Unable to verify payment gateway redirect. Please try again or contact Client Services."
@@ -399,7 +455,7 @@ export default function CheckoutPage() {
         return;
       }
 
-      if (data.paystackConfigured === false && data.order) {
+      if (data?.paystackConfigured === false && data.order) {
         try {
           sessionStorage.setItem(
             TRACK_HANDOFF_KEY,
@@ -419,11 +475,10 @@ export default function CheckoutPage() {
       }
 
       setError(
-        data.error ||
+        data?.error ||
+          fetchError ||
           "Could not initialize checkout. Please verify your details and try again."
       );
-    } catch {
-      setError("Network error while initializing Paystack checkout.");
     } finally {
       if (!redirecting) {
         submittingRef.current = false;
@@ -438,17 +493,16 @@ export default function CheckoutPage() {
     )}`;
 
     return (
-      <div className="mx-auto max-w-2xl px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24">
+      <div className="mx-auto max-w-2xl px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24">
         <div className="border border-hairline bg-studio p-6 sm:p-10">
           <p className="text-xs font-medium tracking-wider text-coffee uppercase tabular-nums break-all">
             {createdOrderFallback.orderNumber}
           </p>
           <h1 className="mt-2 font-serif text-2xl sm:text-3xl font-normal text-espresso">
-            Order reserved for concierge payment
+            Order saved for payment
           </h1>
-          <p className="mt-4 text-sm leading-relaxed text-ink-secondary">
-            Online card and Mobile Money checkout is temporarily undergoing
-            maintenance. Your order reference{" "}
+          <p className="mt-4 text-sm leading-relaxed text-ink-secondary break-words">
+            Online checkout is paused right now. Your order{" "}
             <strong className="font-medium text-espresso uppercase tabular-nums break-all">
               {createdOrderFallback.orderNumber}
             </strong>{" "}
@@ -456,10 +510,12 @@ export default function CheckoutPage() {
             <strong className="font-medium text-espresso tabular-nums">
               {formatGHS(createdOrderFallback.totalGHS)}
             </strong>{" "}
-            has been recorded, and your shopping bag remains saved. Reach our
-            Client Services team on WhatsApp or email{" "}
-            <span className="text-espresso">{SITE_CONFIG.contact.email}</span>{" "}
-            to complete your Paystack payment link.
+            is saved, and your bag is still here. Message us on WhatsApp or
+            email{" "}
+            <span className="break-all text-espresso">
+              {SITE_CONFIG.contact.email}
+            </span>{" "}
+            to get a Paystack payment link.
           </p>
           <div className="mt-6 border-t border-hairline pt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:gap-4">
             <a
@@ -491,12 +547,12 @@ export default function CheckoutPage() {
 
   if (bag.length === 0) {
     return (
-      <div className="mx-auto max-w-xl px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24 text-center">
+      <div className="mx-auto max-w-xl px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24 text-center">
         <h1 className="font-serif text-3xl sm:text-4xl font-light text-espresso">
           Your bag is empty
         </h1>
         <p className="mt-3 text-sm text-ink-secondary">
-          Select a pair of SLIDESOL slippers before proceeding to checkout.
+          Add a pair of SLIDESOL slippers to your bag first.
         </p>
         {reconcileWarnings.length > 0 && (
           <div
@@ -519,10 +575,10 @@ export default function CheckoutPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 pt-24 pb-20 sm:px-6 sm:pt-28 sm:pb-24 lg:px-10">
+    <div className="mx-auto max-w-[1440px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
       <div className="border-b border-hairline pb-5 sm:pb-6">
         <p className="text-xs font-medium text-ink-muted">
-          Ghana &amp; international checkout
+          Ghana &amp; worldwide checkout
         </p>
         <h1 className="mt-2 font-serif text-3xl sm:text-4xl font-light text-espresso">
           Complete your order
@@ -553,40 +609,149 @@ export default function CheckoutPage() {
         </button>
 
         {mobileSummaryOpen && (
-          <div className="border-t border-hairline px-4 py-3.5 space-y-3 text-xs">
-            <div className="space-y-2">
-              {bag.map((item) => (
-                <div
-                  key={`mobile-${bagItemKey(item)}`}
-                  className="flex items-start justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium text-espresso truncate">
-                      {item.name}
-                    </p>
-                    <p className="text-ink-secondary tabular-nums">
-                      {item.color} · EU {item.size} · Qty {item.quantity}
-                    </p>
+          <div className="border-t border-hairline px-4 py-4 space-y-4 text-xs">
+            <div className="divide-y divide-hairline">
+              {bag.map((item) => {
+                const key = bagItemKey(item);
+                const outOfStock = item.maxStock <= 0;
+                return (
+                  <div
+                    key={`mobile-${key}`}
+                    className="py-3 first:pt-0 last:pb-0 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-medium text-espresso truncate">
+                          {item.name}
+                        </p>
+                        <p className="text-ink-secondary tabular-nums">
+                          {item.color} · EU {item.size}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-medium text-espresso tabular-nums">
+                        {formatGHS(item.unitPriceGHS * item.quantity)}
+                      </span>
+                    </div>
+                    {outOfStock && (
+                      <p role="alert" className="text-xs font-medium text-red-700">
+                        Out of stock — remove to continue
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center border border-hairline bg-alabaster">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateBagQuantity(key, item.quantity - 1)
+                          }
+                          aria-label={`Decrease quantity for ${item.name}`}
+                          className="flex h-11 w-11 items-center justify-center text-espresso hover:bg-beige transition-colors duration-150"
+                        >
+                          <Minus size={16} strokeWidth={1.5} />
+                        </button>
+                        <span className="w-7 text-center text-xs font-medium tabular-nums">
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={outOfStock || item.quantity >= item.maxStock}
+                          onClick={() =>
+                            updateBagQuantity(key, item.quantity + 1)
+                          }
+                          aria-label={`Increase quantity for ${item.name}`}
+                          className="flex h-11 w-11 items-center justify-center text-espresso hover:bg-beige transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <Plus size={16} strokeWidth={1.5} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeFromBag(key)}
+                        className="inline-flex min-h-11 items-center gap-1.5 px-2 text-xs text-ink-muted hover:text-red-700 transition-colors duration-150"
+                      >
+                        <Trash2 size={16} strokeWidth={1.5} />
+                        <span>Remove</span>
+                      </button>
+                    </div>
                   </div>
-                  <span className="shrink-0 font-medium text-espresso tabular-nums">
-                    {formatGHS(item.unitPriceGHS * item.quantity)}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
-            <div className="flex items-center justify-between border-t border-hairline pt-2.5">
-              <a
-                href="#checkout-summary"
-                onClick={() => setMobileSummaryOpen(false)}
-                className="font-medium text-coffee underline underline-offset-4 hover:text-espresso focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
+
+            {/* Mobile Promo Code Input */}
+            <div className="border-t border-hairline pt-4">
+              <label
+                htmlFor="mobile-checkout-promo-code"
+                className="mb-1.5 block text-xs font-medium text-ink-muted"
               >
-                Edit quantities or add discount code
-              </a>
-              <span className="text-ink-muted tabular-nums">
-                {isPickup
-                  ? "Pickup: GHS 0"
-                  : `Shipping: ${formatGHS(shippingQuote.feeGHS)}`}
-              </span>
+                Discount code
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="mobile-checkout-promo-code"
+                  type="text"
+                  value={promoInput}
+                  onChange={(e) => setPromoInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleApplyPromo();
+                    }
+                  }}
+                  placeholder="SLIDESOL10"
+                  className="h-11 min-w-0 flex-1 border border-hairline bg-alabaster px-3 text-base sm:text-sm uppercase text-espresso tabular-nums focus:border-espresso focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={validatingPromo || !promoInput.trim()}
+                  onClick={handleApplyPromo}
+                  className="h-11 shrink-0 border border-espresso px-4 text-xs font-medium text-espresso hover:bg-espresso hover:text-alabaster transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {validatingPromo ? "Checking" : "Apply"}
+                </button>
+              </div>
+              {appliedPromo && (
+                <div
+                  role="status"
+                  className="mt-1.5 flex items-center justify-between gap-2 text-xs text-coffee"
+                >
+                  <span className="flex items-center gap-1.5 tabular-nums">
+                    <Check size={16} strokeWidth={1.5} className="shrink-0" />
+                    <span>
+                      {appliedPromo.code} applied ({appliedPromo.discountPercent}% off)
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleRemovePromo}
+                    className="inline-flex min-h-11 items-center font-medium text-ink-secondary hover:text-espresso underline underline-offset-2"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+              {promoError && (
+                <p role="alert" className="mt-2 text-xs text-red-700">
+                  {promoError}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5 border-t border-hairline pt-3 tabular-nums">
+              <div className="flex justify-between text-ink-secondary">
+                <span>Subtotal</span>
+                <span>{formatGHS(bagSubtotalGHS)}</span>
+              </div>
+              {discountGHS > 0 && (
+                <div className="flex justify-between text-coffee">
+                  <span>Discount ({appliedPromo?.code})</span>
+                  <span>−{formatGHS(discountGHS)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-ink-secondary">
+                <span>{isPickup ? "Store pickup" : `Shipping (${shippingQuote.courier})`}</span>
+                <span>{formatGHS(shippingQuote.feeGHS)}</span>
+              </div>
             </div>
           </div>
         )}
@@ -605,7 +770,7 @@ export default function CheckoutPage() {
             />
             <div className="space-y-1">
               <p className="font-medium">
-                Your bag was updated to reflect live inventory
+                Your bag was updated based on live stock
               </p>
               {reconcileWarnings.map((w) => (
                 <p key={w} className="text-ink-secondary">
@@ -618,7 +783,7 @@ export default function CheckoutPage() {
             type="button"
             onClick={() => setReconcileWarnings([])}
             aria-label="Dismiss inventory notice"
-            className="flex h-11 w-11 shrink-0 items-center justify-center text-ink-muted hover:text-espresso transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee sm:h-8 sm:w-8"
+            className="flex h-11 w-11 shrink-0 items-center justify-center text-ink-muted hover:text-espresso transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee lg:h-8 lg:w-8"
           >
             <X size={16} strokeWidth={1.5} />
           </button>
@@ -634,9 +799,9 @@ export default function CheckoutPage() {
           {/* Contact Details */}
           <section className="space-y-5">
             <h2 className="border-b border-hairline pb-3 font-serif text-2xl font-normal text-espresso">
-              1. Client information
+              1. Your details
             </h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-4">
               <div className="sm:col-span-2">
                 <label
                   htmlFor="checkout-full-name"
@@ -652,7 +817,7 @@ export default function CheckoutPage() {
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Abena Mensah"
-                  className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+                  className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                 />
               </div>
 
@@ -670,8 +835,8 @@ export default function CheckoutPage() {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="client@example.com"
-                  className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+                  placeholder="abena@example.com"
+                  className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                 />
               </div>
 
@@ -690,7 +855,7 @@ export default function CheckoutPage() {
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+233 24 000 0000"
-                  className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+                  className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                 />
               </div>
 
@@ -699,15 +864,15 @@ export default function CheckoutPage() {
                   htmlFor="checkout-whatsapp"
                   className="mb-1.5 block text-xs font-medium text-ink-secondary"
                 >
-                  WhatsApp number (optional, for courier coordination)
+                  WhatsApp number (optional)
                 </label>
                 <input
                   id="checkout-whatsapp"
                   type="tel"
                   value={whatsapp}
                   onChange={(e) => setWhatsapp(e.target.value)}
-                  placeholder="Same as phone number if left blank"
-                  className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+                  placeholder="Same as phone if left blank"
+                  className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                 />
               </div>
             </div>
@@ -716,7 +881,7 @@ export default function CheckoutPage() {
           {/* Dynamic Delivery Address */}
           <section className="space-y-5">
             <h2 className="border-b border-hairline pb-3 font-serif text-2xl font-normal text-espresso">
-              2. Delivery destination
+              2. Delivery
             </h2>
 
             <div>
@@ -739,7 +904,7 @@ export default function CheckoutPage() {
                     );
                   }
                 }}
-                className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+                className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
               >
                 {SUPPORTED_COUNTRIES.map((c) => (
                   <option key={c} value={c}>
@@ -763,8 +928,8 @@ export default function CheckoutPage() {
                   required
                   value={customCountry}
                   onChange={(e) => setCustomCountry(e.target.value)}
-                  placeholder="Enter your destination country (e.g. Switzerland, Japan)"
-                  className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+                  placeholder="e.g. Switzerland, Japan"
+                  className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                 />
               </div>
             )}
@@ -773,8 +938,8 @@ export default function CheckoutPage() {
               <div className="space-y-5">
                 {/* Ghana Delivery Method Selector */}
                 <div>
-                  <p className="mb-2 text-xs font-medium text-ink-secondary">
-                    Fulfillment method in Ghana
+                  <p className="mb-2.5 text-xs font-medium text-ink-secondary">
+                    Delivery or pickup in Ghana
                   </p>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <button
@@ -794,10 +959,10 @@ export default function CheckoutPage() {
                       />
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-espresso">
-                          Speedaf doorstep delivery
+                          Speedaf delivery
                         </p>
                         <p className="mt-0.5 text-xs text-ink-secondary tabular-nums">
-                          Regional flat rate · GHS 40 / 50 / 70
+                          GHS 40 / 50 / 70 by region
                         </p>
                       </div>
                     </button>
@@ -819,10 +984,10 @@ export default function CheckoutPage() {
                       />
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-espresso tabular-nums">
-                          In-store pickup — GHS 0
+                          Store pickup — GHS 0
                         </p>
                         <p className="mt-0.5 text-xs text-ink-secondary tabular-nums">
-                          Ready within 2–4 hours in Accra or Kumasi
+                          Ready in 2–4 hours (Accra or Kumasi)
                         </p>
                       </div>
                     </button>
@@ -832,7 +997,7 @@ export default function CheckoutPage() {
                 {isPickup ? (
                   <div className="space-y-3">
                     <p className="text-xs font-medium text-ink-secondary">
-                      Select pickup location
+                      Choose a store
                     </p>
                     <div className="space-y-2.5">
                       {pickupOptions.map((store) => {
@@ -881,7 +1046,7 @@ export default function CheckoutPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-4">
                     <div>
                       <label
                         htmlFor="checkout-region"
@@ -897,7 +1062,7 @@ export default function CheckoutPage() {
                           regionTouchedRef.current = true;
                           setRegion(e.target.value);
                         }}
-                        className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+                        className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                       >
                         {GHANA_REGIONS.map((r) => (
                           <option key={r} value={r}>
@@ -921,7 +1086,7 @@ export default function CheckoutPage() {
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
                         placeholder="East Legon, Osu, Kumasi..."
-                        className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+                        className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                       />
                     </div>
 
@@ -939,19 +1104,18 @@ export default function CheckoutPage() {
                         value={landmarkOrGps}
                         onChange={(e) => setLandmarkOrGps(e.target.value)}
                         placeholder="e.g. Opposite A&C Mall · GD-112-8410"
-                        className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+                        className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                       />
                       <p className="mt-1.5 text-xs text-ink-muted">
-                        No postal code required for Ghana. Speedaf riders
-                        coordinate directly using your landmark or GhanaPost
-                        GPS.
+                        No postal code needed in Ghana. Speedaf uses your
+                        landmark or GhanaPost GPS.
                       </p>
                     </div>
                   </div>
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-4">
                 <div>
                   <label
                     htmlFor="checkout-intl-city"
@@ -966,7 +1130,7 @@ export default function CheckoutPage() {
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     placeholder="London, New York, Lagos..."
-                    className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+                    className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                   />
                 </div>
 
@@ -984,7 +1148,7 @@ export default function CheckoutPage() {
                     value={postalCode}
                     onChange={(e) => setPostalCode(e.target.value)}
                     placeholder="W1U 4PQ"
-                    className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
+                    className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
                   />
                 </div>
 
@@ -993,7 +1157,7 @@ export default function CheckoutPage() {
                     htmlFor="checkout-street-address"
                     className="mb-1.5 block text-xs font-medium text-ink-secondary"
                   >
-                    Street address &amp; apartment
+                    Street address
                   </label>
                   <input
                     id="checkout-street-address"
@@ -1002,7 +1166,7 @@ export default function CheckoutPage() {
                     value={streetAddress}
                     onChange={(e) => setStreetAddress(e.target.value)}
                     placeholder="24 Marylebone High Street, Flat 3"
-                    className="h-11 w-full border border-hairline bg-studio px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+                    className="h-11 w-full border border-hairline bg-studio px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
                   />
                 </div>
               </div>
@@ -1059,30 +1223,54 @@ export default function CheckoutPage() {
                 </p>
               )}
             </div>
+            {/* Optional Complimentary Gift Note */}
+            <div className="border-t border-hairline pt-4">
+              <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 text-xs font-medium text-espresso">
+                <input
+                  type="checkbox"
+                  checked={includeGiftNote}
+                  onChange={(e) => setIncludeGiftNote(e.target.checked)}
+                  className="h-4 w-4 accent-espresso"
+                />
+                <span>Add a complimentary gift note</span>
+              </label>
+
+              {includeGiftNote && (
+                <div className="mt-3 space-y-1.5">
+                  <label htmlFor="checkout-gift-note" className="sr-only">
+                    Complimentary gift note
+                  </label>
+                  <textarea
+                    id="checkout-gift-note"
+                    rows={3}
+                    maxLength={180}
+                    value={giftNote}
+                    onChange={(e) => setGiftNote(e.target.value)}
+                    placeholder="Write a short note to include inside the SLIDESOL box"
+                    className="w-full border border-hairline bg-studio p-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
+                  />
+                  <p className="text-right text-[11px] text-ink-muted tabular-nums">
+                    {giftNote.length} / 180
+                  </p>
+                </div>
+              )}
+            </div>
           </section>
 
           {/* Payment Method: Paystack Exclusively */}
           <section className="space-y-4">
             <h2 className="border-b border-hairline pb-3 font-serif text-2xl font-normal text-espresso">
-              3. Payment via Paystack
+              3. Payment
             </h2>
-            <div className="border border-hairline bg-studio p-4 sm:p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-                <div className="flex items-center gap-2.5">
-                  <ShieldCheck
-                    size={18}
-                    strokeWidth={1.5}
-                    className="shrink-0 text-coffee"
-                  />
-                  <span className="text-sm font-medium text-espresso">
-                    Paystack secure checkout (GHS)
-                  </span>
-                </div>
-                <span className="text-xs text-ink-muted tabular-nums whitespace-nowrap">
-                  Total: {formatGHS(totalGHS)}
-                  {currency !== "GHS"
-                    ? ` (${formatMoney(totalGHS, currency)})`
-                    : ""}
+            <div className="border border-hairline bg-studio p-5 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck
+                  size={18}
+                  strokeWidth={1.5}
+                  className="shrink-0 text-coffee"
+                />
+                <span className="text-sm font-medium text-espresso">
+                  Pay with Paystack (GHS)
                 </span>
               </div>
 
@@ -1104,25 +1292,24 @@ export default function CheckoutPage() {
               </div>
 
               <p className="text-xs leading-relaxed text-ink-muted">
-                You will be redirected to Paystack to authorize payment in Ghana
-                Cedis (GHS). Inventory is reserved and confirmed automatically
-                upon Paystack verification.
+                You will pay securely on Paystack in GHS. Your order is
+                confirmed right after payment.
               </p>
             </div>
           </section>
         </div>
 
-        {/* Right (and before Pay CTA on mobile): Order Summary */}
+        {/* Desktop Order Summary (mobile uses the top collapsible summary + compact final strip) */}
         <aside
           id="checkout-summary"
-          className="min-w-0 scroll-mt-24 lg:col-span-5 lg:col-start-8 lg:row-start-1 lg:row-span-2"
+          className="hidden lg:block min-w-0 scroll-mt-24 lg:col-span-5 lg:col-start-8 lg:row-start-1 lg:row-span-2"
         >
-          <div className="lg:sticky lg:top-24 border border-hairline bg-studio p-5 sm:p-6 lg:p-8">
-            <h2 className="border-b border-hairline pb-4 font-serif text-2xl font-normal text-espresso">
+          <div className="lg:sticky lg:top-24 lg:flex lg:flex-col lg:max-h-[calc(100vh-7.5rem)] lg:overflow-y-auto border border-hairline bg-studio p-5 sm:p-6 lg:p-6 xl:p-8">
+            <h2 className="shrink-0 border-b border-hairline pb-4 font-serif text-2xl font-normal text-espresso">
               Order summary
             </h2>
 
-            <div className="divide-y divide-hairline lg:max-h-[42vh] lg:overflow-y-auto lg:pr-1">
+            <div className="min-h-0 flex-1 divide-y divide-hairline lg:overflow-y-auto lg:pr-1">
               {bag.map((item) => {
                 const key = bagItemKey(item);
                 const outOfStock = item.maxStock <= 0;
@@ -1179,7 +1366,7 @@ export default function CheckoutPage() {
                         </p>
                       )}
 
-                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center border border-hairline bg-alabaster">
                           <button
                             type="button"
@@ -1187,11 +1374,11 @@ export default function CheckoutPage() {
                               updateBagQuantity(key, item.quantity - 1)
                             }
                             aria-label={`Decrease quantity for ${item.name}`}
-                            className="flex h-11 w-11 items-center justify-center text-espresso hover:bg-beige transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee sm:h-9 sm:w-9"
+                            className="flex h-11 w-11 items-center justify-center text-espresso hover:bg-beige transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee lg:h-9 lg:w-9"
                           >
                             <Minus size={16} strokeWidth={1.5} />
                           </button>
-                          <span className="w-8 text-center text-xs font-medium tabular-nums">
+                          <span className="w-7 text-center text-xs font-medium tabular-nums">
                             {item.quantity}
                           </span>
                           <button
@@ -1203,7 +1390,7 @@ export default function CheckoutPage() {
                               updateBagQuantity(key, item.quantity + 1)
                             }
                             aria-label={`Increase quantity for ${item.name}`}
-                            className="flex h-11 w-11 items-center justify-center text-espresso hover:bg-beige transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee disabled:opacity-40 disabled:cursor-not-allowed sm:h-9 sm:w-9"
+                            className="flex h-11 w-11 items-center justify-center text-espresso hover:bg-beige transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee disabled:opacity-40 disabled:cursor-not-allowed lg:h-9 lg:w-9"
                           >
                             <Plus size={16} strokeWidth={1.5} />
                           </button>
@@ -1212,7 +1399,7 @@ export default function CheckoutPage() {
                         <button
                           type="button"
                           onClick={() => removeFromBag(key)}
-                          className="inline-flex min-h-11 items-center gap-1.5 px-2 text-xs text-ink-muted hover:text-red-700 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee sm:min-h-9"
+                          className="inline-flex min-h-11 items-center gap-1.5 px-2 text-xs text-ink-muted hover:text-red-700 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee lg:min-h-9"
                         >
                           <Trash2 size={16} strokeWidth={1.5} />
                           <span>Remove</span>
@@ -1225,12 +1412,12 @@ export default function CheckoutPage() {
             </div>
 
             {/* Discount Code */}
-            <div className="mt-5 border-t border-hairline pt-5">
+            <div className="mt-5 shrink-0 border-t border-hairline pt-5">
               <label
                 htmlFor="checkout-promo-code"
                 className="mb-2 block text-xs font-medium text-ink-muted"
               >
-                Discount or birthday code
+                Discount code
               </label>
               <div className="flex flex-col gap-2 min-[400px]:flex-row">
                 <input
@@ -1245,7 +1432,7 @@ export default function CheckoutPage() {
                     }
                   }}
                   placeholder="SLIDESOL10"
-                  className="h-11 min-w-0 flex-1 border border-hairline bg-alabaster px-3 text-xs uppercase text-espresso tabular-nums focus:border-espresso focus:outline-none"
+                  className="h-11 w-full min-h-11 min-w-0 flex-none min-[400px]:flex-1 border border-hairline bg-alabaster px-3 text-base sm:text-sm uppercase text-espresso tabular-nums focus:border-espresso focus:outline-none"
                 />
                 <button
                   type="button"
@@ -1259,7 +1446,7 @@ export default function CheckoutPage() {
               {appliedPromo && (
                 <div
                   role="status"
-                  className="mt-2.5 flex items-center justify-between gap-2 text-xs text-coffee"
+                  className="mt-1.5 flex items-center justify-between gap-2 text-xs text-coffee"
                 >
                   <span className="flex items-center gap-1.5 tabular-nums">
                     <Check size={16} strokeWidth={1.5} className="shrink-0" />
@@ -1271,7 +1458,7 @@ export default function CheckoutPage() {
                   <button
                     type="button"
                     onClick={handleRemovePromo}
-                    className="font-medium text-ink-secondary hover:text-espresso underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
+                    className="inline-flex min-h-11 items-center font-medium text-ink-secondary hover:text-espresso underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
                   >
                     Remove
                   </button>
@@ -1285,7 +1472,7 @@ export default function CheckoutPage() {
             </div>
 
             {/* Totals */}
-            <div className="mt-6 space-y-2.5 border-t border-hairline pt-5 text-sm tabular-nums">
+            <div className="mt-5 shrink-0 space-y-2.5 border-t border-hairline pt-5 text-sm tabular-nums">
               <div className="flex justify-between gap-2 text-ink-secondary">
                 <span>Subtotal</span>
                 <span className="text-right">
@@ -1313,7 +1500,7 @@ export default function CheckoutPage() {
               <div className="flex justify-between gap-2 text-ink-secondary">
                 <span>
                   {isPickup
-                    ? "In-store pickup"
+                    ? "Store pickup"
                     : `Shipping (${shippingQuote.courier})`}
                 </span>
                 <span className="text-right">
@@ -1331,16 +1518,38 @@ export default function CheckoutPage() {
               </div>
               {currency !== "GHS" && (
                 <p className="text-xs text-ink-muted">
-                  Informational preview: approx.{" "}
-                  {formatMoney(totalGHS, currency)} (settled in GHS on Paystack)
+                  Approx. {formatMoney(totalGHS, currency)} (charged in GHS on
+                  Paystack)
                 </p>
               )}
             </div>
           </div>
         </aside>
 
-        {/* Left Bottom (and below Order Summary on mobile): Alerts & Paystack CTA */}
+        {/* Left Bottom: Compact Mobile Totals Strip, Alerts & Paystack CTA */}
         <div className="min-w-0 space-y-4 lg:col-span-7 lg:col-start-1 lg:row-start-2">
+          <div className="border border-hairline bg-studio p-4 space-y-1.5 text-xs tabular-nums lg:hidden">
+            <div className="flex justify-between gap-2 text-ink-secondary">
+              <span>
+                Subtotal
+                {discountGHS > 0 ? ` (−${formatGHS(discountGHS)} discount)` : ""}
+              </span>
+              <span>{formatGHS(Math.max(0, bagSubtotalGHS - discountGHS))}</span>
+            </div>
+            <div className="flex justify-between gap-2 text-ink-secondary">
+              <span>
+                {isPickup
+                  ? "Store pickup"
+                  : `Shipping (${shippingQuote.courier})`}
+              </span>
+              <span>{formatGHS(shippingQuote.feeGHS)}</span>
+            </div>
+            <div className="flex justify-between gap-2 border-t border-hairline pt-2 text-sm font-medium text-espresso">
+              <span>Total (GHS)</span>
+              <span>{formatGHS(totalGHS)}</span>
+            </div>
+          </div>
+
           {hasUnavailableItems && (
             <div
               role="alert"
@@ -1352,9 +1561,8 @@ export default function CheckoutPage() {
                 className="mt-0.5 shrink-0"
               />
               <p>
-                One or more slippers in your bag are currently out of stock or
-                exceed available inventory. Remove or adjust them in your order
-                summary to continue to Paystack.
+                Some items in your bag are out of stock. Remove or lower the
+                quantity in your order summary to pay.
               </p>
             </div>
           )}
@@ -1377,6 +1585,23 @@ export default function CheckoutPage() {
               ? "Redirecting to Paystack..."
               : `Pay ${formatGHS(totalGHS)} with Paystack`}
           </button>
+
+          <a
+            href={`https://wa.me/${SITE_CONFIG.contact.whatsappNumber}?text=${encodeURIComponent(
+              `Hello SLIDESOL Client Services, I have a question before paying for my bag: ${bag
+                .map(
+                  (item) =>
+                    `${item.name} (${item.color}, EU ${item.size} x${item.quantity})`
+                )
+                .join(", ")} — Total ${formatGHS(totalGHS)}.`
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 border-b border-hairline text-xs font-medium text-ink-secondary hover:text-espresso transition-colors duration-150"
+          >
+            <MessageCircle size={16} strokeWidth={1.5} />
+            <span>Questions before paying? Message us on WhatsApp</span>
+          </a>
         </div>
       </form>
     </div>

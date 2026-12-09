@@ -1,17 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import mongoose from "mongoose";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import Product from "@/models/Product";
 import Review from "@/models/Review";
 import BackInStockAlert from "@/models/BackInStockAlert";
-import { requireAdminSession } from "@/lib/auth";
-import { getProductBySlugSafe } from "@/lib/catalog-service";
+import { getSession, requireAdminSession } from "@/lib/auth";
+import { getProductBySlugSafe, maskProductStock } from "@/lib/catalog-service";
 import {
   ALLOWED_IMAGE_URL_ERROR,
   isAllowedProductImageUrl,
 } from "@/lib/image-validation";
+import {
+  detectRestockedVariants,
+  dispatchRestockAlerts,
+} from "@/lib/services/restock-alerts";
 
 function strictNumber(schema: z.ZodNumber) {
   return z.preprocess((v) => {
@@ -25,14 +29,19 @@ function strictNumber(schema: z.ZodNumber) {
 }
 
 function revalidateProductPaths(slugs: Array<string | undefined>) {
+  revalidateTag("catalog");
   revalidatePath("/");
   revalidatePath("/collections/[slug]", "page");
   revalidatePath("/product/[slug]", "page");
   revalidatePath("/sitemap.xml");
-  for (const s of slugs) {
-    if (s) {
-      revalidatePath(`/product/${s}`);
-    }
+  const uniqueSlugs = new Set(
+    slugs
+      .filter((s): s is string => Boolean(s && s.trim()))
+      .map((s) => s.trim().toLowerCase())
+  );
+  for (const s of uniqueSlugs) {
+    revalidateTag(`product:${s}`);
+    revalidatePath(`/product/${s}`);
   }
 }
 
@@ -174,16 +183,22 @@ export async function GET(
 ) {
   try {
     const { slug } = await context.params;
-    const product = await getProductBySlugSafe(slug);
+    const [product, session] = await Promise.all([
+      getProductBySlugSafe(slug),
+      getSession().catch(() => null),
+    ]);
     if (!product) {
       return NextResponse.json({ error: "Slipper not found." }, { status: 404 });
     }
-    return NextResponse.json({ product });
+    const isAdmin = session?.role === "admin";
+    return NextResponse.json({
+      product: isAdmin ? product : maskProductStock(product),
+    });
   } catch (error) {
     console.error("Load product error:", error);
     return NextResponse.json(
-      { error: "Unable to load product." },
-      { status: 500 }
+      { error: "Catalog temporarily unavailable." },
+      { status: 503 }
     );
   }
 }
@@ -424,6 +439,23 @@ export async function PATCH(
           { $set: { productCode: updated.productCode } }
         ),
       ]);
+    }
+
+    const restockedVariants = detectRestockedVariants(
+      existing.variants || [],
+      updated.variants || []
+    );
+    if (restockedVariants.length > 0) {
+      try {
+        await dispatchRestockAlerts({
+          productCode: updated.productCode,
+          productName: updated.name,
+          productSlug: updated.slug,
+          restocked: restockedVariants,
+        });
+      } catch (restockErr) {
+        console.warn("Restock alert dispatch warning:", restockErr);
+      }
     }
 
     revalidateProductPaths([slug.toLowerCase(), existing.slug, updated.slug]);

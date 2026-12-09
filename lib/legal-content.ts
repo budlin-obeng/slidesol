@@ -10,27 +10,52 @@ export const LEGAL_DOCUMENTS: Record<string, LegalDocument> = {
   "privacy-policy": {
     slug: "privacy-policy",
     title: "Privacy Policy",
-    updatedAt: "December 2026",
+    updatedAt: "April 2026",
     summary:
-      "How SLIDESOL collects, uses, and protects your personal details across storefront orders, My SLIDESOL accounts, and courier dispatches.",
+      "How SLIDESOL collects, uses, retains, and protects your personal data under the Ghana Data Protection Act, 2012 (Act 843) and GDPR Articles 13–17.",
     sections: [
+      {
+        heading: "Data controller and Ghana Act 843 compliance",
+        body: [
+          "SLIDESOL is the data controller responsible for personal data collected through our storefront, My SLIDESOL accounts, and courier dispatches. We process personal data in compliance with the Ghana Data Protection Act, 2012 (Act 843) under the oversight of the Data Protection Commission (DPC) of Ghana, and in alignment with Articles 13–17 of the EU/UK General Data Protection Regulation (GDPR) for international clients.",
+          "For any privacy question, data request, or compliance inquiry, contact our Data Protection Officer at privacy@slidesol.com. You also have the right to lodge a complaint with the Data Protection Commission of Ghana or your local supervisory authority.",
+        ],
+      },
       {
         heading: "Information we collect",
         body: [
-          "When you place an order or create a My SLIDESOL account, we collect your name, email address, phone and WhatsApp number, delivery address (including GhanaPost GPS or landmark details for Ghana orders), and optional birthday month and day for birthday discount eligibility.",
+          "When you place an order or create a My SLIDESOL account, we collect your name, email address, phone and WhatsApp number, delivery address (including GhanaPost GPS or landmark details for Ghana orders, or street and postal code for international orders), and optional birthday month and day for birthday discount eligibility.",
           "Payment credentials such as Mobile Money PINs or card details are never stored on SLIDESOL servers. All transactions are processed directly through Paystack.",
         ],
       },
       {
-        heading: "How we use your information",
+        heading: "Lawful basis and how we use your information",
         body: [
-          "We use your contact and shipping information to fulfill orders via Speedaf (Ghana) or DHL Express (International), send 10-stage order tracking notifications, process returns or exchanges, and respond to WhatsApp or email inquiries.",
+          "Contract fulfillment: we use your contact and shipping details to process orders, dispatch deliveries via Speedaf (Ghana) or DHL Express (International), send 10-stage order tracking updates, and manage returns or exchanges.",
+          "Legal obligation: we retain financial transaction records and order ledgers as required by Ghanaian tax and commercial law.",
+          "Consent: we send newsletter releases, back-in-stock alerts, and load optional analytics cookies only where you have given clear consent, which you may withdraw at any time.",
         ],
       },
       {
-        heading: "Your rights and data requests",
+        heading: "Data retention periods",
         body: [
-          "You may update your saved addresses, profile details, or request account deletion at any time by contacting concierge@slidesol.com.",
+          "Financial order ledgers, order numbers, item totals, and Paystack payment references are retained for 6 years in compliance with Ghana Revenue Authority (GRA) statutory tax and accounting requirements.",
+          "My SLIDESOL account profiles, saved addresses, and wishlists are retained while your account remains active or until you request erasure. Newsletter and back-in-stock subscriptions are retained until you unsubscribe or delete your data.",
+        ],
+      },
+      {
+        heading: "Cross-border data processors",
+        body: [
+          "To operate our storefront and deliver orders in Ghana and worldwide, we share only the necessary data with trusted processors operating under strict confidentiality and security safeguards: Paystack (GHS payment settlement), Clerk (authentication and session security), MongoDB Atlas (encrypted cloud database hosting), Cloudinary (product media delivery), Resend (transactional email), Arkesel (Ghana SMS order updates), Speedaf (domestic Ghana delivery), and DHL Express (international delivery and customs clearance).",
+          "Where personal data is transferred outside Ghana or the EEA, we rely on contractual data protection safeguards and processor security standards consistent with Act 843 and GDPR.",
+        ],
+      },
+      {
+        heading: "Your rights under Act 843 and GDPR (Articles 13–17)",
+        body: [
+          "Access and data export: you may download a machine-readable JSON copy of your SLIDESOL profile, orders, reviews, returns, and subscriptions at any time from My SLIDESOL under Profile > Data & privacy.",
+          "Rectification: you may update your name, phone number, and saved addresses directly in My SLIDESOL or request corrections via privacy@slidesol.com.",
+          "Erasure: you may anonymize your SLIDESOL profile, remove saved addresses and marketing subscriptions, and scrub personal contact details from past orders directly in My SLIDESOL under Profile > Data & privacy, or by emailing privacy@slidesol.com. Anonymized order totals and order numbers are retained for 6 years to meet Ghana GRA statutory obligations.",
         ],
       },
     ],
@@ -143,20 +168,28 @@ export const LEGAL_DOCUMENTS: Record<string, LegalDocument> = {
   "cookie-policy": {
     slug: "cookie-policy",
     title: "Cookie Policy",
-    updatedAt: "December 2026",
+    updatedAt: "April 2026",
     summary:
-      "Essential cookies and local storage used for your shopping bag, currency preview, and session.",
+      "Essential authentication cookies, local browser storage, and consent-gated analytics used on SLIDESOL.",
     sections: [
       {
-        heading: "Essential session cookies",
+        heading: "Strictly necessary authentication cookies (Clerk)",
         body: [
-          "We use a single HTTP-only authentication cookie (slidesol_session) to keep you signed in to My SLIDESOL or the Admin Portal securely.",
+          "SLIDESOL uses Clerk to manage secure sign-in sessions for My SLIDESOL and the Admin Portal. Clerk sets strictly necessary HTTP-only session and security cookies (such as __session and __client_uat) to authenticate your account and protect against unauthorized requests.",
+          "Because these cookies are essential for account security and core storefront functionality, they remain active whenever you sign in.",
         ],
       },
       {
-        heading: "Local browser preferences",
+        heading: "Local browser storage",
         body: [
-          "Your shopping bag, wishlist guest selection, recently viewed slippers, and preferred display currency (GHS, USD, GBP, EUR) are stored locally in your browser so they persist between visits.",
+          "Your shopping bag, guest wishlist, recently viewed slippers, preferred display currency (GHS, USD, GBP, EUR), and cookie consent preference are stored locally in your browser storage so they persist between visits without sending unnecessary tracking cookies.",
+        ],
+      },
+      {
+        heading: "Consent-gated analytics cookies (Google Analytics 4)",
+        body: [
+          "Google Analytics 4 cookies (_ga and _ga_*) help us understand aggregate storefront traffic and improve our catalog experience. These scripts and cookies are strictly consent-gated and are only loaded after you explicitly accept analytics cookies.",
+          "If you decline analytics cookies or have not yet given consent, Google Analytics 4 is not loaded. You can update your preference at any time or contact privacy@slidesol.com with any questions.",
         ],
       },
     ],

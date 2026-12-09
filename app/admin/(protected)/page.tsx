@@ -3,7 +3,13 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, AlertCircle, ArrowUpRight } from "lucide-react";
+import {
+  CheckCircle2,
+  AlertCircle,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
 import { formatGHS } from "@/lib/currency";
 
 interface SystemStatusResponse {
@@ -20,19 +26,56 @@ interface SystemStatusResponse {
 const SYSTEM_SERVICES: {
   key: keyof SystemStatusResponse;
   label: string;
-  hint: string;
+  readyText: string;
+  notReadyText: string;
 }[] = [
-  { key: "mongodb", label: "MongoDB", hint: "MONGODB_URI" },
-  { key: "clerk", label: "Clerk auth", hint: "CLERK keys" },
-  { key: "paystack", label: "Paystack", hint: "PAYSTACK keys" },
-  { key: "cloudinary", label: "Cloudinary", hint: "CLOUDINARY keys" },
-  { key: "email", label: "Email (Resend)", hint: "RESEND_API_KEY" },
-  { key: "sms", label: "SMS (Arkesel)", hint: "SMS_API_KEY" },
-  { key: "dhlWebhook", label: "DHL webhook", hint: "DHL_WEBHOOK_SECRET" },
+  {
+    key: "mongodb",
+    label: "Database",
+    readyText: "Connected",
+    notReadyText: "Not connected",
+  },
+  {
+    key: "email",
+    label: "Email receipts",
+    readyText: "Ready",
+    notReadyText: "Not configured",
+  },
+  {
+    key: "sms",
+    label: "SMS alerts",
+    readyText: "Ready",
+    notReadyText: "Not configured",
+  },
+  {
+    key: "paystack",
+    label: "Payments",
+    readyText: "Ready",
+    notReadyText: "Not configured",
+  },
+  {
+    key: "cloudinary",
+    label: "Image uploads",
+    readyText: "Ready",
+    notReadyText: "Not configured",
+  },
+  {
+    key: "clerk",
+    label: "Admin sign-in",
+    readyText: "Ready",
+    notReadyText: "Not configured",
+  },
+  {
+    key: "dhlWebhook",
+    label: "DHL tracking updates",
+    readyText: "Ready",
+    notReadyText: "Not configured",
+  },
   {
     key: "speedafWebhook",
-    label: "Speedaf webhook",
-    hint: "SPEEDAF_WEBHOOK_SECRET",
+    label: "Speedaf tracking updates",
+    readyText: "Ready",
+    notReadyText: "Not configured",
   },
 ];
 
@@ -71,6 +114,29 @@ interface AdminStatsResponse {
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coffee/40";
 
+const MONTH_ABBR_TO_NUM: Record<string, string> = {
+  jan: "01",
+  feb: "02",
+  mar: "03",
+  apr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  aug: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dec: "12",
+};
+
+function formatCompactDateLabel(label: string): string {
+  const match = /^(\d{1,2})\s+([A-Za-z]{3})/.exec(label.trim());
+  if (!match) return label;
+  const day = match[1].padStart(2, "0");
+  const monthNum = MONTH_ABBR_TO_NUM[match[2].toLowerCase()];
+  return monthNum ? `${day}/${monthNum}` : day;
+}
+
 export default function AdminOverviewPage() {
   const router = useRouter();
   const [data, setData] = useState<AdminStatsResponse | null>(null);
@@ -78,6 +144,7 @@ export default function AdminOverviewPage() {
     null
   );
   const [statusLoading, setStatusLoading] = useState(true);
+  const [healthOpen, setHealthOpen] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -149,7 +216,7 @@ export default function AdminOverviewPage() {
           {data && (
             <Link
               href="/admin/returns"
-              className={`inline-flex items-center gap-1 rounded-[4px] font-medium tabular-nums transition-colors duration-150 hover:underline ${
+              className={`inline-flex min-h-11 items-center gap-1 rounded-[4px] font-medium tabular-nums transition-colors duration-150 hover:underline lg:min-h-0 ${
                 data.metrics.openReturnsCount > 0
                   ? "text-coffee"
                   : "text-ink-secondary"
@@ -281,8 +348,8 @@ export default function AdminOverviewPage() {
                 </span>
               </div>
 
-              <div className="mt-5 overflow-x-auto pb-1 sm:mt-6">
-                <div className="flex h-56 min-w-[296px] items-end gap-1.5 pt-4 sm:h-60 sm:gap-3">
+              <div className="mt-5 pb-1 sm:mt-6">
+                <div className="flex h-56 w-full min-w-0 items-end gap-1 pt-4 sm:h-60 sm:gap-3">
                   {data.dailySeries.map((point, idx) => {
                     const pct =
                       point.revenueGHS <= 0
@@ -298,7 +365,7 @@ export default function AdminOverviewPage() {
                         title={`${point.label}: ${formatGHS(point.revenueGHS)}`}
                         className="flex min-w-0 flex-1 flex-col items-center gap-1.5 sm:gap-2"
                       >
-                        <span className="max-w-full truncate text-[11px] text-ink-muted tabular-nums">
+                        <span className="max-w-full truncate text-[10px] text-ink-muted tabular-nums sm:text-[11px]">
                           <span className="sm:hidden">
                             {formatCompactValue(point.revenueGHS)}
                           </span>
@@ -316,8 +383,13 @@ export default function AdminOverviewPage() {
                             }`}
                           />
                         </div>
-                        <span className="max-w-full truncate text-[11px] text-ink-secondary tabular-nums">
-                          {point.label}
+                        <span className="max-w-full whitespace-nowrap text-[10px] text-ink-secondary tabular-nums sm:text-[11px]">
+                          <span className="sm:hidden">
+                            {formatCompactDateLabel(point.label)}
+                          </span>
+                          <span className="hidden sm:inline">
+                            {point.label}
+                          </span>
                         </span>
                       </div>
                     );
@@ -333,7 +405,7 @@ export default function AdminOverviewPage() {
                 </h2>
                 <Link
                   href="/admin/products"
-                  className={`shrink-0 rounded-[2px] text-xs text-coffee hover:underline ${FOCUS_RING}`}
+                  className={`inline-flex min-h-11 shrink-0 items-center rounded-[2px] text-xs text-coffee hover:underline lg:min-h-0 ${FOCUS_RING}`}
                 >
                   Manage
                 </Link>
@@ -381,7 +453,7 @@ export default function AdminOverviewPage() {
               </h2>
               <Link
                 href="/admin/orders"
-                className={`rounded-[2px] text-xs text-coffee hover:underline ${FOCUS_RING}`}
+                className={`inline-flex min-h-11 items-center rounded-[2px] text-xs text-coffee hover:underline lg:min-h-0 ${FOCUS_RING}`}
               >
                 View all orders
               </Link>
@@ -392,78 +464,34 @@ export default function AdminOverviewPage() {
                 No recent orders recorded yet.
               </p>
             ) : (
-              <div className="-mx-4 mt-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-                <table className="w-full min-w-[560px] text-left text-xs tabular-nums">
-                  <thead>
-                    <tr className="border-b border-hairline text-ink-muted">
-                      <th className="whitespace-nowrap py-2.5 pr-4 font-medium">
-                        Order
-                      </th>
-                      <th className="whitespace-nowrap py-2.5 pr-4 font-medium">
-                        Client
-                      </th>
-                      <th className="whitespace-nowrap py-2.5 pr-4 font-medium">
-                        Courier
-                      </th>
-                      <th className="whitespace-nowrap py-2.5 pr-4 font-medium">
-                        Payment
-                      </th>
-                      <th className="whitespace-nowrap py-2.5 pr-4 text-right font-medium">
-                        Total
-                      </th>
-                      <th className="whitespace-nowrap py-2.5 text-right font-medium">
-                        Date
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-hairline">
-                    {data.recentOrders.map((ord) => {
-                      const orderHref = `/admin/orders?order=${encodeURIComponent(ord.orderNumber)}`;
-                      return (
-                        <tr
-                          key={ord.orderNumber}
-                          onClick={() => router.push(orderHref)}
-                          className="cursor-pointer transition-colors duration-150 hover:bg-alabaster"
-                        >
-                          <td className="whitespace-nowrap py-3 pr-4 font-medium uppercase text-espresso">
-                            <Link
-                              href={orderHref}
-                              onClick={(e) => e.stopPropagation()}
-                              className={`rounded-[2px] text-espresso underline-offset-2 hover:text-coffee hover:underline ${FOCUS_RING}`}
-                            >
-                              {ord.orderNumber}
-                            </Link>
-                          </td>
-                          <td className="py-3 pr-4 text-ink-secondary">
-                            {ord.customer.fullName}
-                          </td>
-                          <td className="whitespace-nowrap py-3 pr-4 text-ink-secondary">
-                            {ord.courier}
-                          </td>
-                          <td className="whitespace-nowrap py-3 pr-4">
-                            <div className="inline-flex items-center gap-1.5">
-                              <span
-                                className={
-                                  ord.payment.status === "Paid"
-                                    ? "font-medium text-coffee"
-                                    : ord.payment.status === "Failed"
-                                      ? "font-medium text-red-700"
-                                      : "text-ink-muted"
-                                }
-                              >
-                                {ord.payment.status}
-                              </span>
-                              {ord.oversoldRefundRequired && (
-                                <span className="rounded-[3px] border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-800">
-                                  Oversold
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="whitespace-nowrap py-3 pr-4 text-right font-medium text-espresso">
+              <>
+                {/* Mobile Stacked Recent Order Cards */}
+                <div className="mt-4 space-y-2.5 md:hidden">
+                  {data.recentOrders.map((ord) => {
+                    const orderHref = `/admin/orders?order=${encodeURIComponent(ord.orderNumber)}`;
+                    const isReversedOrDisputed =
+                      ord.payment.status === "Reversed" ||
+                      ord.payment.status === "Disputed";
+                    return (
+                      <Link
+                        key={ord.orderNumber}
+                        href={orderHref}
+                        className={`block rounded-[6px] border border-hairline bg-alabaster/40 p-3.5 text-xs tabular-nums transition-colors duration-150 hover:border-espresso ${FOCUS_RING}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-medium uppercase text-espresso">
+                            {ord.orderNumber}
+                          </span>
+                          <span className="shrink-0 font-medium text-espresso">
                             {formatGHS(ord.pricing.totalGHS)}
-                          </td>
-                          <td className="whitespace-nowrap py-3 text-right text-ink-muted">
+                          </span>
+                        </div>
+                        <p className="mt-1 truncate text-sm text-espresso">
+                          {ord.customer.fullName}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="text-ink-secondary">
+                            {ord.courier} ·{" "}
                             {new Date(ord.createdAt).toLocaleDateString(
                               "en-GB",
                               {
@@ -471,84 +499,208 @@ export default function AdminOverviewPage() {
                                 month: "short",
                               }
                             )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                          </span>
+                          <div className="inline-flex items-center gap-1.5">
+                            <span
+                              className={
+                                ord.payment.status === "Paid"
+                                  ? "font-medium text-coffee"
+                                  : ord.payment.status === "Failed" ||
+                                      isReversedOrDisputed
+                                    ? "font-medium text-red-700"
+                                    : "text-ink-muted"
+                              }
+                            >
+                              {ord.payment.status}
+                            </span>
+                            {ord.oversoldRefundRequired && (
+                              <span className="rounded-[3px] border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-800">
+                                Oversold
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Recent Orders Table */}
+                <div className="mt-4 hidden overflow-x-auto md:block">
+                  <table className="w-full min-w-[560px] text-left text-xs tabular-nums">
+                    <thead>
+                      <tr className="border-b border-hairline text-ink-muted">
+                        <th className="whitespace-nowrap py-2.5 pr-4 font-medium">
+                          Order
+                        </th>
+                        <th className="whitespace-nowrap py-2.5 pr-4 font-medium">
+                          Client
+                        </th>
+                        <th className="whitespace-nowrap py-2.5 pr-4 font-medium">
+                          Courier
+                        </th>
+                        <th className="whitespace-nowrap py-2.5 pr-4 font-medium">
+                          Payment
+                        </th>
+                        <th className="whitespace-nowrap py-2.5 pr-4 text-right font-medium">
+                          Total
+                        </th>
+                        <th className="whitespace-nowrap py-2.5 text-right font-medium">
+                          Date
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-hairline">
+                      {data.recentOrders.map((ord) => {
+                        const orderHref = `/admin/orders?order=${encodeURIComponent(ord.orderNumber)}`;
+                        const isReversedOrDisputed =
+                          ord.payment.status === "Reversed" ||
+                          ord.payment.status === "Disputed";
+                        return (
+                          <tr
+                            key={ord.orderNumber}
+                            onClick={() => router.push(orderHref)}
+                            className="cursor-pointer transition-colors duration-150 hover:bg-alabaster"
+                          >
+                            <td className="whitespace-nowrap py-3 pr-4 font-medium uppercase text-espresso">
+                              <Link
+                                href={orderHref}
+                                onClick={(e) => e.stopPropagation()}
+                                className={`rounded-[2px] text-espresso underline-offset-2 hover:text-coffee hover:underline ${FOCUS_RING}`}
+                              >
+                                {ord.orderNumber}
+                              </Link>
+                            </td>
+                            <td className="py-3 pr-4 text-ink-secondary">
+                              {ord.customer.fullName}
+                            </td>
+                            <td className="whitespace-nowrap py-3 pr-4 text-ink-secondary">
+                              {ord.courier}
+                            </td>
+                            <td className="whitespace-nowrap py-3 pr-4">
+                              <div className="inline-flex items-center gap-1.5">
+                                <span
+                                  className={
+                                    ord.payment.status === "Paid"
+                                      ? "font-medium text-coffee"
+                                      : ord.payment.status === "Failed" ||
+                                          isReversedOrDisputed
+                                        ? "font-medium text-red-700"
+                                        : "text-ink-muted"
+                                  }
+                                >
+                                  {ord.payment.status}
+                                </span>
+                                {ord.oversoldRefundRequired && (
+                                  <span className="rounded-[3px] border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-800">
+                                    Oversold
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap py-3 pr-4 text-right font-medium text-espresso">
+                              {formatGHS(ord.pricing.totalGHS)}
+                            </td>
+                            <td className="whitespace-nowrap py-3 text-right text-ink-muted">
+                              {new Date(ord.createdAt).toLocaleDateString(
+                                "en-GB",
+                                {
+                                  day: "2-digit",
+                                  month: "short",
+                                }
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         </>
       )}
 
-      {/* System & API Readiness */}
-      <div className="min-w-0 rounded-[6px] border border-hairline bg-studio p-4 sm:p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-hairline pb-4">
-          <div>
-            <h2 className="text-sm font-medium text-espresso">
-              System &amp; API readiness
-            </h2>
-            <p className="mt-0.5 text-xs text-ink-muted">
-              Live environment checks from .env.local
+      {/* Collapsible System Health Panel */}
+      <div className="min-w-0 rounded-[6px] border border-hairline bg-studio">
+        <button
+          type="button"
+          aria-expanded={healthOpen}
+          onClick={() => setHealthOpen((prev) => !prev)}
+          className={`flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-alabaster/60 sm:px-6 sm:py-4 ${FOCUS_RING}`}
+        >
+          <div className="min-w-0">
+            <h2 className="text-sm font-medium text-espresso">System health</h2>
+            <p className="mt-0.5 text-xs text-ink-muted tabular-nums">
+              {statusLoading
+                ? "Checking store services..."
+                : systemStatus
+                  ? `${SYSTEM_SERVICES.filter((s) => systemStatus[s.key]).length} of ${SYSTEM_SERVICES.length} services ready`
+                  : "Service status unavailable"}
             </p>
           </div>
-          {systemStatus && (
-            <span className="text-xs font-medium text-coffee tabular-nums">
-              {SYSTEM_SERVICES.filter((s) => systemStatus[s.key]).length} of{" "}
-              {SYSTEM_SERVICES.length} connected
-            </span>
-          )}
-        </div>
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border border-hairline bg-alabaster text-ink-secondary">
+            {healthOpen ? (
+              <ChevronUp size={16} strokeWidth={1.5} />
+            ) : (
+              <ChevronDown size={16} strokeWidth={1.5} />
+            )}
+          </span>
+        </button>
 
-        {statusLoading ? (
-          <p role="status" className="mt-4 text-xs text-ink-muted">
-            Checking service configuration...
-          </p>
-        ) : !systemStatus ? (
-          <p className="mt-4 text-xs text-ink-muted">
-            Unable to inspect environment status.
-          </p>
-        ) : (
-          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-            {SYSTEM_SERVICES.map((svc) => {
-              const ready = Boolean(systemStatus[svc.key]);
-              const detailText = ready ? "Connected" : `Awaiting ${svc.hint}`;
-              return (
-                <div
-                  key={svc.key}
-                  className="flex min-w-0 items-start justify-between gap-2 rounded-[4px] border border-hairline bg-alabaster/60 px-3.5 py-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-medium text-espresso">
-                      {svc.label}
-                    </p>
-                    <p
-                      title={detailText}
-                      className="mt-0.5 truncate text-[11px] text-ink-muted"
+        {healthOpen && (
+          <div className="border-t border-hairline p-4 sm:p-6">
+            {statusLoading ? (
+              <p role="status" className="text-xs text-ink-muted">
+                Checking store services...
+              </p>
+            ) : !systemStatus ? (
+              <p className="text-xs text-ink-muted">
+                Unable to inspect service status.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-4">
+                {SYSTEM_SERVICES.map((svc) => {
+                  const ready = Boolean(systemStatus[svc.key]);
+                  const statusText = ready ? svc.readyText : svc.notReadyText;
+                  return (
+                    <div
+                      key={svc.key}
+                      className="flex min-w-0 items-center justify-between gap-2.5 rounded-[4px] border border-hairline bg-alabaster/60 px-3.5 py-3"
                     >
-                      {detailText}
-                    </p>
-                  </div>
-                  {ready ? (
-                    <CheckCircle2
-                      size={16}
-                      strokeWidth={1.5}
-                      aria-label={`${svc.label} connected`}
-                      className="mt-0.5 shrink-0 text-coffee"
-                    />
-                  ) : (
-                    <AlertCircle
-                      size={16}
-                      strokeWidth={1.5}
-                      aria-label={`${svc.label} awaiting keys`}
-                      className="mt-0.5 shrink-0 text-ink-muted"
-                    />
-                  )}
-                </div>
-              );
-            })}
+                      <p className="min-w-0 text-xs text-espresso">
+                        <span className="font-medium">{svc.label}:</span>{" "}
+                        <span
+                          className={
+                            ready
+                              ? "font-medium text-coffee"
+                              : "text-ink-muted"
+                          }
+                        >
+                          {statusText}
+                        </span>
+                      </p>
+                      {ready ? (
+                        <CheckCircle2
+                          size={16}
+                          strokeWidth={1.5}
+                          aria-label={`${svc.label}: ${statusText}`}
+                          className="shrink-0 text-coffee"
+                        />
+                      ) : (
+                        <AlertCircle
+                          size={16}
+                          strokeWidth={1.5}
+                          aria-label={`${svc.label}: ${statusText}`}
+                          className="shrink-0 text-ink-muted"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>

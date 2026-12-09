@@ -42,12 +42,12 @@ const SLIDESOL_CLERK_APPEARANCE = {
     headerTitle: "font-serif text-2xl font-light text-[#1F1814]",
     headerSubtitle: "text-sm text-[#5B4B40]",
     socialButtonsBlockButton:
-      "h-11 rounded-[2px] border-[#D8CFC4] bg-[#FAF8F5] text-[#1F1814] hover:bg-[#EAE0D5] transition-colors shadow-none",
+      "!h-11 !min-h-[44px] rounded-[2px] border-[#D8CFC4] bg-[#FAF8F5] text-[#1F1814] hover:bg-[#EAE0D5] transition-colors shadow-none",
     formFieldLabel: "text-xs font-medium text-[#5B4B40]",
     formFieldInput:
-      "h-11 rounded-[2px] border-[#D8CFC4] bg-[#FAF8F5] text-[#1F1814] focus:border-[#6F4E37] focus:ring-[#6F4E37] shadow-none",
+      "!h-11 !min-h-[44px] text-base sm:text-sm rounded-[2px] border-[#D8CFC4] bg-[#FAF8F5] text-[#1F1814] focus:border-[#6F4E37] focus:ring-[#6F4E37] shadow-none",
     formButtonPrimary:
-      "h-11 rounded-[2px] bg-[#1F1814] text-[#FAF8F5] hover:bg-[#6F4E37] transition-colors text-xs font-medium shadow-none",
+      "!h-11 !min-h-[44px] rounded-[2px] bg-[#1F1814] text-[#FAF8F5] hover:bg-[#6F4E37] transition-colors text-xs font-medium shadow-none",
     footer: "bg-none bg-[#FAF8F5] border-t border-[#D8CFC4]",
     footerActionLink: "text-[#6F4E37] hover:text-[#1F1814] font-medium",
     dividerLine: "bg-[#D8CFC4]",
@@ -222,8 +222,7 @@ function ClerkSignedInCard() {
         You are signed in
       </h2>
       <p className="mt-3 text-sm leading-relaxed text-ink-secondary">
-        Your My SLIDESOL session is active. View your orders, saved delivery
-        addresses, and wishlist, or continue exploring the collection.
+        Your account is active. View your orders, saved addresses, and wishlist.
       </p>
       <div className="mt-6 flex flex-col gap-3 border-t border-hairline pt-6 sm:flex-row sm:flex-wrap">
         <Link
@@ -277,8 +276,8 @@ function ClerkSetupNotice({ mode }: { mode: "sign-in" | "sign-up" }) {
         </>
       ) : (
         <p className="mt-3 text-sm leading-relaxed text-ink-secondary">
-          Continue to My SLIDESOL to sign in with your email address and
-          password, manage your orders, and save delivery addresses.
+          Sign in on My SLIDESOL with your email and password to view orders and
+          saved addresses.
         </p>
       )}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">

@@ -26,6 +26,7 @@ BackInStockAlertSchema.index(
   { productCode: 1, color: 1, size: 1, email: 1 },
   { unique: true }
 );
+BackInStockAlertSchema.index({ productCode: 1, color: 1, size: 1, notified: 1 });
 
 const BackInStockAlert: Model<IBackInStockAlert> =
   mongoose.models.BackInStockAlert ||

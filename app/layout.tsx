@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { ClerkWrapper } from "@/components/providers/ClerkWrapper";
@@ -23,6 +23,13 @@ const jakarta = Plus_Jakarta_Sans({
 
 const googleVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || "";
 const bingVerification = process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION || "";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  colorScheme: "light",
+  themeColor: "#FAF8F5",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_CONFIG.url),
@@ -84,7 +91,16 @@ export default function RootLayout({
   };
 
   return (
-    <html lang="en" className={`${cormorant.variable} ${jakarta.variable}`}>
+    <html
+      lang="en"
+      className={`${cormorant.variable} ${jakarta.variable}`}
+      style={{ colorScheme: "light" }}
+    >
+      <head>
+        <meta name="color-scheme" content="light only" />
+        <meta name="supported-color-schemes" content="light only" />
+        <meta name="darkreader-lock" content="" />
+      </head>
       <body className="bg-alabaster text-espresso font-sans antialiased">
         <script
           type="application/ld+json"

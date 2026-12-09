@@ -60,20 +60,20 @@ function mapCameraErrorMessage(err: unknown): string {
   switch (name) {
     case "NotAllowedError":
     case "PermissionDeniedError":
-      return "Camera permission was denied. Allow camera access in your browser settings, or use \"Take photo with phone camera\" below.";
+      return "Camera access was blocked. Allow camera access or tap \"Take photo\" below.";
     case "NotFoundError":
     case "DevicesNotFoundError":
-      return "No camera was detected on this device. Use \"Take photo with phone camera\" or \"Upload from gallery\" instead.";
+      return "No camera found. Use \"Take photo\" or \"Upload photo\" below.";
     case "NotReadableError":
     case "TrackStartError":
-      return "Your camera is currently busy in another app. Close other camera apps and retry, or use \"Take photo with phone camera\".";
+      return "Your camera is busy in another app. Close it and try again, or tap \"Take photo\".";
     case "SecurityError":
-      return "Live camera preview requires a secure HTTPS connection. Use \"Take photo with phone camera\" or \"Upload from gallery\" below.";
+      return "Live camera needs HTTPS. Use \"Take photo\" or \"Upload photo\" below.";
     case "OverconstrainedError":
     case "ConstraintNotSatisfiedError":
-      return "Your device camera could not match the requested video settings. Use \"Take photo with phone camera\" instead.";
+      return "Camera settings did not match. Tap \"Take photo\" below instead.";
     default:
-      return "Unable to start the live camera preview. Use \"Take photo with phone camera\" or \"Upload from gallery\" below.";
+      return "Could not open live camera. Use \"Take photo\" or \"Upload photo\" below.";
   }
 }
 
@@ -292,7 +292,7 @@ export function FootScanner({
         setCameraActive(false);
         setCameraLoading(false);
         setCameraError(
-          "Live camera preview is unavailable in this browser. Use \"Take photo with phone camera\" or \"Upload from gallery\" below."
+          "Live camera is not supported here. Use \"Take photo\" or \"Upload photo\" below."
         );
         return;
       }
@@ -398,7 +398,7 @@ export function FootScanner({
       }
     } catch {
       setCameraError(
-        "Live camera playback was blocked by this browser. Use \"Take photo with phone camera\" below."
+        "Live camera was blocked. Tap \"Take photo\" below instead."
       );
       stopCamera();
     }
@@ -453,7 +453,7 @@ export function FootScanner({
         }
         if (!mountedRef.current) return;
         setPhotoError(
-          "Could not decode this image file. Some browsers cannot read HEIC photos directly — try taking a photo with your phone camera or uploading a JPEG or PNG image."
+          "Could not open this image. Try taking a photo or uploading a JPG or PNG."
         );
       };
       img.src = url;
@@ -926,9 +926,13 @@ export function FootScanner({
   };
 
   return (
-    <div className="space-y-6">
+    <div className={compact ? "space-y-4" : "space-y-6"}>
       {/* Mode Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 border-b border-hairline ${
+          compact ? "pb-3" : "pb-4"
+        }`}
+      >
         <div className="inline-flex border border-hairline bg-studio" role="group" aria-label="Measurement mode">
           <button
             type="button"
@@ -941,7 +945,7 @@ export function FootScanner({
             }`}
           >
             <Camera size={16} strokeWidth={1.5} />
-            <span>Camera / photo scan</span>
+            <span>Photo scan</span>
           </button>
           <button
             type="button"
@@ -957,27 +961,30 @@ export function FootScanner({
             }`}
           >
             <Ruler size={16} strokeWidth={1.5} />
-            <span>Manual CM</span>
+            <span>Enter CM</span>
           </button>
         </div>
 
         <p className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
           <ShieldCheck size={16} strokeWidth={1.5} className="text-coffee shrink-0" />
-          <span>Processed locally in your browser — photo is never uploaded</span>
+          <span>Photos stay on your device.</span>
         </p>
       </div>
 
       {/* MANUAL CM MODE */}
       {inputMode === "manual" && liveMeasurement && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="border border-hairline bg-studio p-5 sm:p-6 space-y-5 lg:col-span-6">
+        <div className={`grid grid-cols-1 lg:grid-cols-12 ${compact ? "gap-4" : "gap-6"}`}>
+          <div
+            className={`border border-hairline bg-studio space-y-5 lg:col-span-6 ${
+              compact ? "p-4" : "p-5 sm:p-6"
+            }`}
+          >
             <div>
-              <p className="text-xs font-medium text-ink-muted">Direct measurement</p>
-              <h3 className="mt-1 font-serif text-2xl font-normal text-espresso">
-                Enter your heel-to-toe length
+              <h3 className="font-serif text-2xl font-normal text-espresso">
+                Enter foot length
               </h3>
               <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
-                Stand barefoot with your heel lightly touching a wall, mark the tip of your longest toe, and enter the measurement in centimeters.
+                Stand with your heel against a wall. Measure to your longest toe in cm.
               </p>
             </div>
 
@@ -1012,9 +1019,9 @@ export function FootScanner({
                   value={manualCmDraft}
                   onChange={(e) => handleManualDraftChange(e.target.value)}
                   onBlur={handleManualDraftBlur}
-                  className="h-11 w-28 border border-hairline bg-alabaster px-3 text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
+                  className="h-11 w-28 border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso tabular-nums focus:border-espresso focus:outline-none"
                 />
-                <span className="text-xs text-ink-muted">cm (exact heel to longest toe)</span>
+                <span className="text-xs text-ink-muted">cm</span>
               </div>
             </div>
 
@@ -1040,7 +1047,11 @@ export function FootScanner({
             </div>
           </div>
 
-          <div className="border border-hairline bg-beige/40 p-5 sm:p-6 flex flex-col justify-between gap-6 lg:col-span-6">
+          <div
+            className={`border border-hairline bg-beige/40 flex flex-col justify-between gap-6 lg:col-span-6 ${
+              compact ? "p-4" : "p-5 sm:p-6"
+            }`}
+          >
             <div>
               <div className="flex items-center justify-between border-b border-hairline pb-3">
                 <span className="text-xs font-medium text-ink-muted">SLIDESOL fit result</span>
@@ -1091,7 +1102,7 @@ export function FootScanner({
 
       {/* CAMERA & PHOTO SCAN MODE */}
       {inputMode === "capture" && (
-        <div className="space-y-5">
+        <div className={compact ? "space-y-4" : "space-y-5"}>
           {/* Reference Object Picker — collapses to 1-line summary bar while live camera is active */}
           {cameraActive && !photoUrl ? (
             <div className="flex flex-wrap items-center justify-between gap-2 border border-hairline bg-studio px-4 py-2.5 text-xs">
@@ -1121,7 +1132,9 @@ export function FootScanner({
                     type="button"
                     aria-pressed={active}
                     onClick={() => handleReferenceChange(type)}
-                    className={`border p-4 text-left transition-colors duration-150 ${
+                    className={`border text-left transition-colors duration-150 ${
+                      compact ? "p-3" : "p-4"
+                    } ${
                       active
                         ? "border-espresso bg-studio"
                         : "border-hairline bg-alabaster hover:border-dusty"
@@ -1144,26 +1157,34 @@ export function FootScanner({
 
           {/* State A: No photo captured yet (Native Phone Camera, Live Viewfinder, or Gallery Upload) */}
           {!photoUrl && !cameraActive && (
-            <div className="border border-hairline bg-studio p-5 sm:p-8">
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-3 text-xs text-ink-secondary">
+            <div
+              className={`border border-hairline bg-studio ${
+                compact ? "p-4 sm:p-5" : "p-6 sm:p-8"
+              }`}
+            >
+              <div
+                className={`grid grid-cols-1 md:grid-cols-3 text-xs text-ink-secondary ${
+                  compact ? "gap-4" : "gap-6"
+                }`}
+              >
                 <div className="border-l border-hairline pl-4">
-                  <p className="font-medium text-espresso">1. Flat contrasting surface</p>
+                  <p className="font-medium text-espresso">1. Place your foot</p>
                   <p className="mt-1 leading-relaxed">
                     {refType === "a4"
-                      ? "Place your bare foot on a white A4 sheet over a darker floor so edges separate cleanly."
-                      : "Place a standard Ghana Card or payment card flat and upright beside your bare foot on a contrasting floor."}
+                      ? "Stand barefoot on white A4 paper on a darker floor."
+                      : "Put a Ghana Card or bank card flat beside your bare foot."}
                   </p>
                 </div>
                 <div className="border-l border-hairline pl-4">
-                  <p className="font-medium text-espresso">2. Shoot straight overhead</p>
+                  <p className="font-medium text-espresso">2. Shoot from above</p>
                   <p className="mt-1 leading-relaxed">
-                    Hold your phone parallel to the floor showing the full {refInfo.label.toLowerCase()} and entire foot.
+                    Hold your phone flat above your full foot and {refType === "a4" ? "paper" : "card"}.
                   </p>
                 </div>
                 <div className="border-l border-hairline pl-4">
-                  <p className="font-medium text-espresso">3. Automatic detection</p>
+                  <p className="font-medium text-espresso">3. Check the lines</p>
                   <p className="mt-1 leading-relaxed">
-                    Our browser vision engine locks onto the reference edge and foot span, with draggable handles to fine-tune.
+                    Drag the lines if needed to match your toe and heel.
                   </p>
                 </div>
               </div>
@@ -1171,17 +1192,17 @@ export function FootScanner({
               {(cameraError || photoError) && (
                 <div
                   role="alert"
-                  className="mt-5 flex items-start gap-2.5 border border-coffee/50 bg-beige/60 px-4 py-3 text-xs text-espresso"
+                  className="mt-6 flex items-start gap-2.5 border border-coffee/50 bg-beige/60 px-4 py-3 text-xs text-espresso"
                 >
                   <AlertCircle size={16} strokeWidth={1.5} className="text-coffee shrink-0 mt-0.5" />
                   <span className="leading-relaxed">{photoError || cameraError}</span>
                 </div>
               )}
 
-              <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="inline-flex h-12 cursor-pointer items-center justify-center gap-2 bg-espresso px-4 text-xs sm:text-sm font-medium text-alabaster hover:bg-coffee transition-colors duration-150">
+              <div className={compact ? "mt-5 space-y-3" : "mt-7 space-y-3.5"}>
+                <label className="flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 bg-espresso px-5 py-2 text-center text-xs sm:text-sm font-medium text-alabaster hover:bg-coffee transition-colors duration-150">
                   <Camera size={16} strokeWidth={1.5} className="shrink-0" />
-                  <span>Take photo with phone camera</span>
+                  <span>Take photo</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -1191,26 +1212,30 @@ export function FootScanner({
                   />
                 </label>
 
-                <button
-                  type="button"
-                  disabled={cameraLoading}
-                  onClick={() => startCamera("environment")}
-                  className="inline-flex h-12 items-center justify-center gap-2 border border-espresso bg-alabaster px-4 text-xs sm:text-sm font-medium text-espresso hover:bg-beige transition-colors duration-150 disabled:opacity-60"
-                >
-                  <Video size={16} strokeWidth={1.5} className="shrink-0" />
-                  <span>{cameraLoading ? "Opening camera..." : "Open live camera"}</span>
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 border-t border-hairline pt-2.5">
+                  <button
+                    type="button"
+                    disabled={cameraLoading}
+                    onClick={() => startCamera("environment")}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 text-xs font-medium text-ink-secondary hover:text-espresso underline underline-offset-4 transition-colors duration-150 disabled:opacity-60"
+                  >
+                    <Video size={16} strokeWidth={1.5} className="shrink-0" />
+                    <span>{cameraLoading ? "Opening..." : "Live camera"}</span>
+                  </button>
 
-                <label className="inline-flex h-12 cursor-pointer items-center justify-center gap-2 border border-hairline bg-studio px-4 text-xs sm:text-sm font-medium text-espresso hover:border-espresso transition-colors duration-150">
-                  <Upload size={16} strokeWidth={1.5} className="shrink-0" />
-                  <span>Upload from gallery</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    className="sr-only"
-                  />
-                </label>
+                  <span aria-hidden="true" className="text-hairline">|</span>
+
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 text-xs font-medium text-ink-secondary hover:text-espresso underline underline-offset-4 transition-colors duration-150">
+                    <Upload size={16} strokeWidth={1.5} className="shrink-0" />
+                    <span>Upload photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFileChange}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
               </div>
             </div>
           )}
@@ -1326,7 +1351,7 @@ export function FootScanner({
 
           {/* State C: Captured Photo Calibration & Live Size Output */}
           {photoUrl && liveMeasurement && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className={`grid grid-cols-1 lg:grid-cols-12 ${compact ? "gap-4" : "gap-6"}`}>
               {/* Interactive Calibration Canvas */}
               <div className="lg:col-span-7 space-y-3">
                 {photoError && (
@@ -1375,18 +1400,9 @@ export function FootScanner({
                 </div>
 
                 {isLandscapePhoto && (
-                  <div className="flex items-center justify-between gap-3 border border-hairline bg-beige/40 px-3.5 py-2 text-xs text-ink-secondary">
-                    <span>Photo is sideways — rotate so toes point up and heel points down.</span>
-                    <button
-                      type="button"
-                      disabled={rotating}
-                      onClick={handleRotate90}
-                      className="inline-flex h-11 shrink-0 items-center gap-1.5 px-2 font-medium text-espresso underline underline-offset-4 hover:text-coffee"
-                    >
-                      <RotateCw size={16} strokeWidth={1.5} />
-                      <span>Rotate 90°</span>
-                    </button>
-                  </div>
+                  <p className="border border-hairline bg-beige/40 px-3.5 py-2.5 text-xs text-ink-secondary">
+                    Photo is sideways — tap Rotate 90° above so toes point up and heel points down.
+                  </p>
                 )}
 
                 {/* Image + Draggable Handles Stage (overflow-visible so handles at 2%/98% never clip) */}
@@ -1578,16 +1594,6 @@ export function FootScanner({
                     <span>Retake / new photo</span>
                   </button>
 
-                  <button
-                    type="button"
-                    disabled={rotating}
-                    onClick={handleRotate90}
-                    className="inline-flex h-11 items-center gap-1.5 border border-hairline bg-studio px-4 text-xs font-medium text-espresso hover:border-espresso disabled:opacity-50"
-                  >
-                    <RotateCw size={16} strokeWidth={1.5} />
-                    <span>Rotate 90°</span>
-                  </button>
-
                   <label className="inline-flex h-11 cursor-pointer items-center gap-1.5 border border-hairline bg-studio px-4 text-xs font-medium text-ink-secondary hover:border-espresso hover:text-espresso">
                     <Upload size={16} strokeWidth={1.5} />
                     <span>Choose another image</span>
@@ -1602,7 +1608,11 @@ export function FootScanner({
               </div>
 
               {/* Right: Live Computed Recommendation */}
-              <div className="lg:col-span-5 flex flex-col justify-between gap-6 border border-hairline bg-studio p-5 sm:p-6">
+              <div
+                className={`lg:col-span-5 flex flex-col justify-between gap-6 border border-hairline bg-studio ${
+                  compact ? "p-4" : "p-5 sm:p-6"
+                }`}
+              >
                 <div className="space-y-5">
                   <div className="flex items-center justify-between border-b border-hairline pb-3">
                     <span className="text-xs font-medium text-ink-muted">

@@ -61,11 +61,11 @@ export default async function LegalPage({
   if (!doc) notFound();
 
   return (
-    <div className="mx-auto max-w-[1120px] px-4 pt-24 pb-20 sm:px-6 sm:pt-28 sm:pb-24 lg:px-10">
-      <div className="grid grid-cols-1 gap-8 sm:gap-10 lg:grid-cols-12 lg:gap-12">
+    <div className="mx-auto max-w-[1120px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-12">
         <aside className="lg:col-span-3 lg:sticky lg:top-24 lg:self-start">
-          <p className="text-xs font-medium text-ink-muted mb-3 sm:mb-4">Legal &amp; Policies</p>
-          <nav className="flex flex-wrap gap-2 lg:flex-col lg:gap-0 lg:space-y-1">
+          <p className="text-xs font-medium text-ink-muted mb-4">Policies</p>
+          <nav className="flex flex-wrap gap-2.5 lg:flex-col lg:gap-0 lg:space-y-1">
             {LEGAL_SLUGS.map((s) => {
               const item = LEGAL_DOCUMENTS[s];
               const active = s === slug;
@@ -73,7 +73,7 @@ export default async function LegalPage({
                 <Link
                   key={s}
                   href={`/legal/${s}`}
-                  className={`inline-flex min-h-[38px] items-center border px-3 py-1.5 text-xs transition-colors duration-150 lg:block lg:min-h-0 lg:border-0 lg:px-0 lg:py-1.5 lg:text-sm ${
+                  className={`inline-flex min-h-[44px] items-center border px-3.5 py-2 text-xs transition-colors duration-150 lg:block lg:min-h-0 lg:border-0 lg:px-0 lg:py-1.5 lg:text-sm ${
                     active
                       ? "border-espresso bg-espresso text-alabaster font-medium lg:bg-transparent lg:text-espresso lg:underline lg:underline-offset-4"
                       : "border-hairline bg-studio text-ink-secondary hover:border-espresso hover:text-espresso lg:bg-transparent"
@@ -86,8 +86,8 @@ export default async function LegalPage({
           </nav>
         </aside>
 
-        <article className="min-w-0 lg:col-span-9 border-t border-hairline pt-6 lg:border-t-0 lg:border-l lg:pl-12 lg:pt-0">
-          <p className="text-xs text-ink-muted">Last updated: {doc.updatedAt}</p>
+        <article className="min-w-0 lg:col-span-9 border-t border-hairline pt-8 lg:border-t-0 lg:border-l lg:pl-12 lg:pt-0">
+          <p className="text-xs text-ink-muted">Updated: {doc.updatedAt}</p>
           <h1 className="mt-2 font-serif text-3xl font-light text-espresso sm:text-4xl lg:text-5xl">
             {doc.title}
           </h1>
@@ -95,7 +95,7 @@ export default async function LegalPage({
             {doc.summary}
           </p>
 
-          <div className="mt-8 sm:mt-10 space-y-8 border-t border-hairline pt-8">
+          <div className="mt-10 space-y-8 border-t border-hairline pt-8">
             {doc.sections.map((sec) => (
               <section key={sec.heading} className="space-y-3">
                 <h2 className="font-serif text-xl sm:text-2xl font-normal text-espresso">

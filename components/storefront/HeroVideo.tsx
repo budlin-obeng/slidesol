@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -10,47 +10,51 @@ const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 interface HeroSlide {
   id: string;
-  eyebrow: string;
   headline: string;
   body: string;
-  image: string;
+  desktopImage: string;
+  mobileImage: string;
+  desktopPosition?: string;
+  mobilePosition?: string;
   alt: string;
-  primaryCta: { label: string; href: string };
-  secondaryCta: { label: string; href: string };
+  cta: { label: string; href: string };
   supportsVideo?: boolean;
 }
 
 const HERO_SLIDES: HeroSlide[] = [
   {
     id: "campaign",
-    eyebrow: "International edit · Harmattan & Core",
-    headline: "Sculpted slippers for unhurried ground",
-    body: "Imported full-grain leather, brushed suede, and sculpted luxury slippers curated for warm-climate wear. Dispatched nationwide across Ghana via Speedaf and worldwide via DHL.",
-    image: "/images/editorial/hero-poster.jpg",
-    alt: "SLIDESOL Coffee Brown leather slippers on sunlit limestone steps",
-    primaryCta: { label: "Explore new in", href: "/collections/new-in" },
-    secondaryCta: { label: "View all slippers", href: "/collections/all" },
+    headline: "Luxury slippers",
+    body: "Comfort made simple.",
+    desktopImage: "/images/editorial/hero-poster.jpg",
+    mobileImage: "/images/editorial/hero-mobile-1.jpg",
+    desktopPosition: "object-center",
+    mobilePosition: "object-[50%_42%]",
+    alt: "SLIDESOL woven beige and coffee brown double-buckle slippers on sunlit travertine steps",
+    cta: { label: "Shop now", href: "#available-slippers" },
     supportsVideo: true,
   },
   {
     id: "harmattan",
-    eyebrow: "Seasonal study · Coffee & dusty suede",
-    headline: "Earth-toned silhouettes in quiet proportion",
-    body: "Six signature slipper editions selected for breathable leather linings, contoured arch support, and effortless transition from Accra mornings to international evenings.",
-    image: "/images/editorial/campaign-banner.jpg",
-    alt: "SLIDESOL Harmattan Resort leather and suede slippers on architectural limestone",
-    primaryCta: { label: "Shop Harmattan Resort", href: "/collections/harmattan-resort" },
-    secondaryCta: { label: "Shop Atelier Core", href: "/collections/atelier-core" },
+    headline: "Warm weather ease",
+    body: "Soft leather and suede.",
+    desktopImage: "/images/editorial/campaign-banner.jpg",
+    mobileImage: "/images/editorial/hero-mobile-2.jpg",
+    desktopPosition: "object-center",
+    mobilePosition: "object-[50%_44%]",
+    alt: "SLIDESOL coffee brown leather slippers on warm travertine stone",
+    cta: { label: "Shop now", href: "#available-slippers" },
   },
   {
     id: "fit-studio",
-    eyebrow: "SLIDESOL Fit Studio · Camera sizing",
-    headline: "Measure your exact slipper size in seconds",
-    body: "Use your phone camera with an A4 sheet or standard card to calculate your exact foot length in centimeters and shop your EU size with confidence.",
-    image: "/images/editorial/atelier-story.jpg",
-    alt: "SLIDESOL imported leather craftsmanship detail",
-    primaryCta: { label: "Open foot size scanner", href: "/fit-finder" },
-    secondaryCta: { label: "Ghana delivery guide", href: "/ghana-delivery" },
+    headline: "Find your fit",
+    body: "Check your size in seconds.",
+    desktopImage: "/images/editorial/hero-desktop-3.jpg",
+    mobileImage: "/images/editorial/hero-mobile-3.jpg",
+    desktopPosition: "object-[65%_50%]",
+    mobilePosition: "object-[50%_42%]",
+    alt: "SLIDESOL dusty brown suede slippers on warm matte limestone",
+    cta: { label: "Check size", href: "/fit-finder" },
   },
 ];
 
@@ -61,6 +65,7 @@ export function HeroVideo({ hasHeroVideo = false }: { hasHeroVideo?: boolean }) 
   const [focusPaused, setFocusPaused] = useState(false);
   const [userPaused, setUserPaused] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const isPaused = Boolean(prefersReducedMotion || hoverPaused || focusPaused || userPaused);
 
@@ -78,10 +83,30 @@ export function HeroVideo({ hasHeroVideo = false }: { hasHeroVideo?: boolean }) 
     setActiveIndex((prev) => (prev + delta + HERO_SLIDES.length) % HERO_SLIDES.length);
   }
 
+  function handleTouchStart(e: React.TouchEvent<HTMLElement>) {
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  }
+
+  function handleTouchEnd(e: React.TouchEvent<HTMLElement>) {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    const touch = e.changedTouches[0];
+    if (!start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+      stepSlide(dx < 0 ? 1 : -1);
+    }
+  }
+
   return (
     <section
       onMouseEnter={() => setHoverPaused(true)}
       onMouseLeave={() => setHoverPaused(false)}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
       onFocusCapture={() => setFocusPaused(true)}
       onBlurCapture={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) {
@@ -89,26 +114,37 @@ export function HeroVideo({ hasHeroVideo = false }: { hasHeroVideo?: boolean }) 
         }
       }}
       aria-roledescription="carousel"
-      aria-label="SLIDESOL editorial showcase"
-      className="relative flex min-h-[82svh] sm:min-h-[88svh] lg:h-[92svh] lg:min-h-[680px] w-full overflow-hidden bg-espresso text-alabaster"
+      aria-label="SLIDESOL showcase"
+      className="relative flex h-[68svh] min-h-[480px] max-h-[640px] sm:h-[78svh] sm:max-h-none lg:h-[86svh] lg:min-h-[620px] w-full overflow-hidden bg-[#1F1814] text-[#FAF8F5]"
     >
-      {/* Background Slides with Smooth Crossfade & Subtle Slow Zoom */}
-      <AnimatePresence mode="sync">
+      {/* Background Slides (Art-directed 9:16 mobile portrait + 16:9 desktop landscape) */}
+      <AnimatePresence mode="sync" initial={false}>
         <motion.div
           key={currentSlide.id}
-          initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 1.04 }}
+          initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 1.03 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: prefersReducedMotion ? 0 : 0.9, ease: EASE }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.85, ease: EASE }}
           className="absolute inset-0"
         >
+          {/* Mobile Portrait Art Direction (< 768px) */}
           <Image
-            src={currentSlide.image}
+            src={currentSlide.mobileImage}
             alt={currentSlide.alt}
             fill
             priority={activeIndex === 0}
             sizes="100vw"
-            className="object-cover object-center"
+            className={`object-cover md:hidden ${currentSlide.mobilePosition || "object-center"}`}
+          />
+
+          {/* Tablet & Desktop Landscape Art Direction (>= 768px) */}
+          <Image
+            src={currentSlide.desktopImage}
+            alt={currentSlide.alt}
+            fill
+            priority={activeIndex === 0}
+            sizes="100vw"
+            className={`hidden object-cover md:block ${currentSlide.desktopPosition || "object-center"}`}
           />
 
           {currentSlide.supportsVideo && hasHeroVideo && !prefersReducedMotion && (
@@ -117,7 +153,7 @@ export function HeroVideo({ hasHeroVideo = false }: { hasHeroVideo?: boolean }) 
               muted
               loop
               playsInline
-              poster="/images/editorial/hero-poster.jpg"
+              poster={currentSlide.desktopImage}
               onCanPlay={() => setVideoReady(true)}
               className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ease-editorial ${
                 videoReady ? "opacity-100" : "opacity-0"
@@ -129,55 +165,56 @@ export function HeroVideo({ hasHeroVideo = false }: { hasHeroVideo?: boolean }) 
         </motion.div>
       </AnimatePresence>
 
-      {/* Quiet Editorial Scrim for Contrast Across Aspect Ratios */}
+      {/* Subtle Warm Bottom-Third Veil: Preserves Sunlit Travertine Photography */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-t from-espresso/85 via-espresso/50 to-espresso/25 lg:bg-gradient-to-r lg:from-espresso/80 lg:via-espresso/45 lg:to-espresso/15"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "linear-gradient(to bottom, rgba(31, 24, 20, 0.36) 0%, rgba(31, 24, 20, 0) 26%, rgba(31, 24, 20, 0.04) 60%, rgba(31, 24, 20, 0.52) 100%)",
+        }}
       />
-      {/* Subtle Top-Edge Scrim so Transparent Header Controls Pass WCAG AA Contrast */}
+      {/* Top-Edge Veil so Header Icons Stay Clear */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-espresso/60 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-20"
+        style={{
+          background:
+            "linear-gradient(to bottom, rgba(31, 24, 20, 0.42) 0%, rgba(31, 24, 20, 0) 100%)",
+        }}
       />
 
-      {/* Hero Copy & Dual Actions */}
-      <div className="relative z-10 mx-auto flex w-full max-w-[1440px] items-end px-4 pb-20 pt-24 sm:items-center sm:px-6 sm:pb-24 sm:pt-20 lg:px-10">
-        <AnimatePresence mode="wait">
+      {/* Simple, Uncluttered Hero Copy & Single Primary Action */}
+      <div className="relative z-10 mx-auto flex w-full max-w-[1440px] items-end px-6 pb-20 pt-28 sm:items-center sm:px-8 sm:pb-24 sm:pt-24 lg:px-10">
+        <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={currentSlide.id}
-            initial={prefersReducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
+            initial={prefersReducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
-            transition={{ duration: prefersReducedMotion ? 0 : 0.45, ease: EASE }}
-            className="w-full max-w-xl"
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.4, ease: EASE }}
+            className="w-full max-w-lg"
           >
-            <p className="text-xs font-medium text-beige/90">{currentSlide.eyebrow}</p>
-            <h1 className="mt-3 sm:mt-4 font-serif text-4xl font-light leading-[1.06] tracking-[-0.02em] text-alabaster sm:text-5xl md:text-6xl lg:text-[72px]">
+            <h1 className="font-serif text-4xl font-light leading-[1.06] tracking-[-0.02em] text-[#FAF8F5] sm:text-5xl md:text-6xl lg:text-[72px]">
               {currentSlide.headline}
             </h1>
-            <p className="mt-4 sm:mt-6 max-w-md text-sm sm:text-base leading-relaxed text-beige/90">
+            <p className="mt-4 text-base sm:text-lg leading-relaxed text-[#EAE0D5]">
               {currentSlide.body}
             </p>
-            <div className="mt-7 sm:mt-8 flex flex-col gap-3 min-[480px]:flex-row min-[480px]:flex-wrap min-[480px]:items-center sm:gap-4">
+            <div className="mt-8">
               <Link
-                href={currentSlide.primaryCta.href}
-                className="inline-flex h-12 w-full min-[480px]:w-auto items-center justify-center bg-alabaster px-7 text-sm font-medium text-espresso hover:bg-beige transition-colors duration-150"
+                href={currentSlide.cta.href}
+                className="inline-flex h-12 min-w-[164px] items-center justify-center bg-[#FAF8F5] px-8 text-sm font-medium text-[#1F1814] hover:bg-[#EAE0D5] transition-colors duration-150"
               >
-                {currentSlide.primaryCta.label}
-              </Link>
-              <Link
-                href={currentSlide.secondaryCta.href}
-                className="inline-flex h-12 w-full min-[480px]:w-auto items-center justify-center border border-alabaster/75 bg-espresso/20 px-7 text-sm font-medium text-alabaster hover:bg-alabaster/15 transition-colors duration-150"
-              >
-                {currentSlide.secondaryCta.label}
+                {currentSlide.cta.label}
               </Link>
             </div>
           </motion.div>
         </AnimatePresence>
       </div>
 
-      {/* Minimalist Carousel Navigation Dots & Controls */}
-      <div className="absolute inset-x-0 bottom-4 sm:bottom-6 z-20 mx-auto flex max-w-[1440px] items-center justify-between px-4 sm:px-6 lg:px-10">
+      {/* Minimalist Carousel Controls */}
+      <div className="absolute inset-x-0 bottom-4 sm:bottom-6 z-20 mx-auto flex max-w-[1440px] items-center justify-between px-6 sm:px-8 lg:px-10">
         <div className="flex items-center -ml-2" role="tablist" aria-label="Hero slides">
           {HERO_SLIDES.map((slide, idx) => {
             const active = idx === activeIndex;
@@ -194,22 +231,31 @@ export function HeroVideo({ hasHeroVideo = false }: { hasHeroVideo?: boolean }) 
                 <span
                   aria-hidden="true"
                   className={`block h-1.5 transition-[width,background-color] duration-300 ease-editorial ${
-                    active ? "w-10 bg-alabaster" : "w-3 bg-alabaster/45 hover:bg-alabaster/75"
+                    active ? "w-10" : "w-3"
                   }`}
+                  style={{
+                    backgroundColor: active
+                      ? "#FAF8F5"
+                      : "rgba(250, 248, 245, 0.5)",
+                  }}
                 />
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="hidden md:flex items-center gap-2">
           {!prefersReducedMotion && (
             <button
               type="button"
               onClick={() => setUserPaused((v) => !v)}
               aria-label={userPaused ? "Play slideshow" : "Pause slideshow"}
               aria-pressed={userPaused}
-              className="flex h-11 w-11 items-center justify-center border border-alabaster/35 bg-espresso/30 text-alabaster hover:bg-espresso/60 transition-colors duration-150"
+              style={{
+                backgroundColor: "rgba(31, 24, 20, 0.55)",
+                borderColor: "rgba(250, 248, 245, 0.45)",
+              }}
+              className="flex h-11 w-11 items-center justify-center border text-[#FAF8F5] hover:opacity-85 transition-opacity duration-150"
             >
               {userPaused ? (
                 <Play size={16} strokeWidth={1.5} />
@@ -222,7 +268,11 @@ export function HeroVideo({ hasHeroVideo = false }: { hasHeroVideo?: boolean }) 
             type="button"
             onClick={() => stepSlide(-1)}
             aria-label="Previous slide"
-            className="flex h-11 w-11 items-center justify-center border border-alabaster/35 bg-espresso/30 text-alabaster hover:bg-espresso/60 transition-colors duration-150"
+            style={{
+              backgroundColor: "rgba(31, 24, 20, 0.55)",
+              borderColor: "rgba(250, 248, 245, 0.45)",
+            }}
+            className="flex h-11 w-11 items-center justify-center border text-[#FAF8F5] hover:opacity-85 transition-opacity duration-150"
           >
             <ChevronLeft size={16} strokeWidth={1.5} />
           </button>
@@ -230,7 +280,11 @@ export function HeroVideo({ hasHeroVideo = false }: { hasHeroVideo?: boolean }) 
             type="button"
             onClick={() => stepSlide(1)}
             aria-label="Next slide"
-            className="flex h-11 w-11 items-center justify-center border border-alabaster/35 bg-espresso/30 text-alabaster hover:bg-espresso/60 transition-colors duration-150"
+            style={{
+              backgroundColor: "rgba(31, 24, 20, 0.55)",
+              borderColor: "rgba(250, 248, 245, 0.45)",
+            }}
+            className="flex h-11 w-11 items-center justify-center border text-[#FAF8F5] hover:opacity-85 transition-opacity duration-150"
           >
             <ChevronRight size={16} strokeWidth={1.5} />
           </button>

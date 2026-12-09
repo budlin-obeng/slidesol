@@ -66,11 +66,13 @@ export interface IOrder extends Document {
     exchangeRateUsed: number;
   };
   payment: {
-    status: "Pending" | "Paid" | "Failed";
+    status: "Pending" | "Paid" | "Failed" | "Reversed" | "Disputed";
     paystackReference: string;
     channel: string;
     paidAt?: Date;
   };
+  giftNote?: string;
+  idempotencyKey?: string;
   inventoryDecremented: boolean;
   oversoldRefundRequired?: boolean;
   notifications: INotificationLog[];
@@ -167,7 +169,7 @@ const OrderSchema = new Schema<IOrder>(
     payment: {
       status: {
         type: String,
-        enum: ["Pending", "Paid", "Failed"],
+        enum: ["Pending", "Paid", "Failed", "Reversed", "Disputed"],
         default: "Pending",
         index: true,
       },
@@ -175,12 +177,21 @@ const OrderSchema = new Schema<IOrder>(
       channel: { type: String, default: "" },
       paidAt: { type: Date },
     },
+    giftNote: { type: String, default: "", trim: true, maxlength: 180 },
+    idempotencyKey: { type: String, trim: true },
     inventoryDecremented: { type: Boolean, default: false },
     oversoldRefundRequired: { type: Boolean, default: false },
     notifications: { type: [NotificationLogSchema], default: [] },
   },
   { timestamps: true }
 );
+
+OrderSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
+OrderSchema.index({ userId: 1, createdAt: -1 });
+OrderSchema.index({ "customer.email": 1, createdAt: -1 });
+OrderSchema.index({ createdAt: -1 });
+OrderSchema.index({ trackingNumber: 1, courier: 1 });
+OrderSchema.index({ "payment.status": 1, "payment.paidAt": -1 });
 
 const Order: Model<IOrder> =
   mongoose.models.Order || mongoose.model<IOrder>("Order", OrderSchema);

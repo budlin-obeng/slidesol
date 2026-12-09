@@ -1,0 +1,66 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-audit:
+    name: Production Dependency Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run npm audit (high+ production vulnerabilities)
+        run: npm audit --omit=dev --audit-level=high
+
+  production-preflight:
+    name: Production Security Preflight
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify dev seed route is absent
+        run: |
+          if [ -f "app/api/seed/route.ts" ]; then
+            echo "::error::app/api/seed/route.ts must not exist in production repositories."
+            exit 1
+          fi
+          echo "Verified: app/api/seed/route.ts does not exist."
+
+      - name: Verify .env.local is not tracked in git
+        run: |
+          if [ -n "$(git ls-files .env.local)" ]; then
+            echo "::error::.env.local is tracked in git. Remove it immediately and rotate all secrets."
+            exit 1
+          fi
+          echo "Verified: .env.local is not tracked in git."
+
+      - name: Scan tracked source files for hardcoded live secrets
+        run: |
+          if git grep -nE '(sk_live_[A-Za-z0-9_-]{10,}|pk_live_[A-Za-z0-9_-]{10,}|mongodb\+srv://[^/\s"'"'"']+:[^/\s"'"'"']+@)' -- . ':(exclude).github/workflows/security.yml' ':(exclude)docs/' ':(exclude).env.example'; then
+            echo "::error::Hardcoded live secret or MongoDB Atlas credential detected in tracked files."
+            exit 1
+          fi
+          echo "Verified: no hardcoded sk_live_, pk_live_, or mongodb+srv:// credentials found."

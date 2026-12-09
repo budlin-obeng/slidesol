@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export default function SignInPage() {
   return (
-    <section className="mx-auto flex min-h-[75vh] max-w-[1440px] flex-col items-center justify-center px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24">
+    <section className="mx-auto flex min-h-[75vh] max-w-[1440px] flex-col items-center justify-center px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24">
       <ClerkSignedOutOnly>
         <div className="mb-8 text-center">
           <p className="text-xs font-medium text-ink-muted">Client account</p>
@@ -22,7 +22,7 @@ export default function SignInPage() {
             Sign in to SLIDESOL
           </h1>
           <p className="mt-2 text-sm text-ink-secondary">
-            Access your orders, saved addresses, and wishlist
+            View your orders, addresses, and wishlist
           </p>
         </div>
       </ClerkSignedOutOnly>
@@ -32,11 +32,11 @@ export default function SignInPage() {
       </div>
 
       <ClerkSignedOutOnly>
-        <p className="mt-8 text-xs text-ink-muted">
-          New to SLIDESOL?{" "}
+        <p className="mt-6 flex flex-wrap items-center justify-center gap-x-1.5 text-xs text-ink-muted">
+          <span>New to SLIDESOL?</span>
           <Link
             href="/sign-up"
-            className="font-medium text-coffee underline underline-offset-4 transition-colors duration-150 hover:text-espresso focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
+            className="inline-flex min-h-11 items-center font-medium text-coffee underline underline-offset-4 transition-colors duration-150 hover:text-espresso focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
           >
             Create an account
           </Link>

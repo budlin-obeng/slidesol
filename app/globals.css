@@ -15,8 +15,24 @@
   --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
 }
 
+:root {
+  color-scheme: light only;
+  supported-color-schemes: light only;
+  --color-alabaster: #FAF8F5;
+  --color-beige: #EAE0D5;
+  --color-coffee: #6F4E37;
+  --color-dusty: #8C6D53;
+  --color-espresso: #1F1814;
+  --color-ink-secondary: #5B4B40;
+  --color-ink-muted: #7A6A5E;
+  --color-studio: #FFFFFF;
+  --color-hairline: #D8CFC4;
+}
+
 @layer base {
   html {
+    color-scheme: light only;
+    supported-color-schemes: light only;
     background-color: #FAF8F5;
     color: #1F1814;
     scroll-padding-top: 5rem;
@@ -31,6 +47,8 @@
   }
 
   body {
+    color-scheme: light only;
+    supported-color-schemes: light only;
     background-color: #FAF8F5;
     color: #1F1814;
     font-family: var(--font-sans);
@@ -45,6 +63,116 @@
   ::selection {
     background-color: #6F4E37;
     color: #FAF8F5;
+  }
+}
+
+/* Prevent Android Chrome Auto-Dark, Samsung Internet Dark Mode, and in-app WebViews from inverting SLIDESOL colors */
+@media (prefers-color-scheme: dark) {
+  :root,
+  html,
+  body {
+    color-scheme: light only;
+    supported-color-schemes: light only;
+    background-color: #FAF8F5 !important;
+    color: #1F1814 !important;
+  }
+}
+
+/* Crisp print palette */
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #1F1814 !important;
+  }
+}
+
+/* Explicit hex/rgba fallbacks for older Android browsers & WebViews lacking oklch()/color-mix() */
+@supports not (color: color-mix(in oklab, white, black)) {
+  .bg-alabaster,
+  .bg-alabaster\/95,
+  .bg-alabaster\/98,
+  .bg-alabaster\/90 {
+    background-color: #FAF8F5;
+  }
+
+  .bg-studio {
+    background-color: #FFFFFF;
+  }
+
+  .bg-beige {
+    background-color: #EAE0D5;
+  }
+
+  .bg-beige\/55,
+  .bg-beige\/50,
+  .bg-beige\/40,
+  .bg-beige\/30 {
+    background-color: #F3ECE4;
+  }
+
+  .bg-coffee {
+    background-color: #6F4E37;
+  }
+
+  .bg-espresso {
+    background-color: #1F1814;
+  }
+
+  .bg-espresso\/45 {
+    background-color: rgba(31, 24, 20, 0.45);
+  }
+
+  .bg-espresso\/25 {
+    background-color: rgba(31, 24, 20, 0.25);
+  }
+
+  .text-espresso {
+    color: #1F1814;
+  }
+
+  .text-alabaster,
+  .text-alabaster\/90 {
+    color: #FAF8F5;
+  }
+
+  .text-beige,
+  .text-beige\/90,
+  .text-beige\/85,
+  .text-beige\/80 {
+    color: #EAE0D5;
+  }
+
+  .text-coffee {
+    color: #6F4E37;
+  }
+
+  .text-ink-secondary {
+    color: #5B4B40;
+  }
+
+  .text-ink-muted {
+    color: #7A6A5E;
+  }
+
+  .border-hairline {
+    border-color: #D8CFC4;
+  }
+
+  .border-espresso {
+    border-color: #1F1814;
+  }
+}
+
+@supports not (color: oklch(0 0 0)) {
+  .text-red-700,
+  .text-red-600 {
+    color: #9B2C2C;
+  }
+
+  .text-green-700,
+  .text-emerald-700 {
+    color: #276749;
   }
 }
 

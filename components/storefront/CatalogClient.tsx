@@ -198,7 +198,7 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
               onClick={resetFilters}
               className="inline-flex min-h-[44px] lg:min-h-[32px] items-center px-2 -mr-2 text-xs text-coffee hover:underline"
             >
-              Reset all
+              Clear
             </button>
           )}
         </div>
@@ -238,7 +238,7 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
                   !style ? "font-medium text-espresso" : "text-ink-secondary hover:text-espresso"
                 }`}
               >
-                All styles
+                All
               </button>
               {availableStyles.map((st) => (
                 <button
@@ -347,26 +347,25 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
   }
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 pt-24 pb-20 sm:px-6 sm:pt-28 sm:pb-24 lg:px-10">
+    <div className="mx-auto max-w-[1440px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
       {/* Header */}
-      <div className="border-b border-hairline pb-6 sm:pb-8">
-        <p className="text-xs font-medium text-ink-muted">SLIDESOL archive</p>
-        <h1 className="mt-2 font-serif text-3xl font-light text-espresso sm:text-4xl lg:text-5xl">
+      <div className="border-b border-hairline pb-8">
+        <h1 className="font-serif text-3xl font-light text-espresso sm:text-4xl lg:text-5xl">
           {title}
         </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-secondary">
+        <p className="mt-3 max-w-xl text-sm leading-relaxed text-ink-secondary">
           {subtitle}
         </p>
       </div>
 
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline py-3.5 sm:py-4">
-        <div className="flex items-center gap-3 sm:gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline py-4">
+        <div className="flex items-center gap-4">
           <button
             type="button"
             onClick={() => setMobileFiltersOpen(true)}
             aria-expanded={mobileFiltersOpen}
-            className="inline-flex h-11 items-center gap-2 border border-hairline bg-studio px-3.5 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 lg:hidden"
+            className="inline-flex h-11 items-center gap-2 border border-hairline bg-studio px-4 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 lg:hidden"
           >
             <SlidersHorizontal size={16} strokeWidth={1.5} />
             <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}</span>
@@ -376,7 +375,7 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <label htmlFor="catalog-sort" className="text-xs text-ink-muted hidden min-[400px]:inline">
             Sort
           </label>
@@ -384,10 +383,10 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
             id="catalog-sort"
             value={sort}
             onChange={(e) => setSort(e.target.value)}
-            className="h-11 lg:h-10 max-w-full border border-hairline bg-studio px-3 text-xs font-medium text-espresso focus:border-espresso"
+            className="h-11 lg:h-10 max-w-full border border-hairline bg-studio px-3 text-base sm:text-xs font-medium text-espresso focus:border-espresso"
           >
-            <option value="newest">Newest arrivals</option>
-            <option value="featured">Featured products</option>
+            <option value="newest">Newest</option>
+            <option value="featured">Featured</option>
             <option value="price_asc">Price: low to high</option>
             <option value="price_desc">Price: high to low</option>
             <option value="best_sellers">Best sellers</option>
@@ -396,30 +395,38 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
       </div>
 
       {/* Body Grid */}
-      <div className="mt-8 sm:mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">
+      <div className="mt-10 sm:mt-12 grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-12">
         <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-24 lg:self-start lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:overscroll-contain pr-4 pb-4">
           {renderFilterPanel("desktop")}
         </aside>
 
         <div className="min-w-0 lg:col-span-9">
           {filtered.length === 0 ? (
-            <div className="border border-hairline bg-studio px-6 py-14 sm:px-8 sm:py-16 text-center">
-              <p className="font-serif text-2xl text-espresso">No matching slippers</p>
-              <p className="mt-2 text-sm text-ink-secondary">
-                Adjust or clear your active filters to view available models.
+            <div className="border border-hairline bg-studio px-6 py-16 sm:px-8 sm:py-20 text-center">
+              <p className="font-serif text-2xl font-light text-espresso">
+                {initialProducts.length === 0
+                  ? "New arrivals coming soon."
+                  : "No matching slippers"}
               </p>
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="mt-6 h-11 bg-espresso px-6 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150"
-              >
-                Reset filters
-              </button>
+              <p className="mt-3 text-sm text-ink-secondary">
+                {initialProducts.length === 0
+                  ? "Check back shortly for our next drop."
+                  : "Clear your filters to see all available slippers."}
+              </p>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="mt-6 h-11 bg-espresso px-6 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150"
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 sm:gap-y-12 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 sm:gap-y-14 lg:grid-cols-3">
               {filtered.map((product) => (
-                <ProductCard key={product.productCode} product={product} />
+                <ProductCard key={product._id} product={product} />
               ))}
             </div>
           )}
@@ -453,8 +460,8 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
               transition={{ duration: prefersReducedMotion ? 0 : 0.36, ease: EASE }}
               className="fixed left-0 top-0 flex h-[100dvh] w-full max-w-[92vw] sm:max-w-xs flex-col bg-alabaster border-r border-hairline focus:outline-none"
             >
-              <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-5 sm:px-6">
-                <span className="text-sm font-medium text-espresso">Filter catalog</span>
+              <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-6">
+                <span className="text-sm font-medium text-espresso">Filters</span>
                 <button
                   type="button"
                   onClick={closeMobileFilters}
@@ -464,16 +471,16 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
                   <X size={18} strokeWidth={1.5} />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+              <div className="flex-1 overflow-y-auto p-6">
                 {renderFilterPanel("mobile")}
               </div>
-              <div className="shrink-0 border-t border-hairline p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              <div className="shrink-0 border-t border-hairline p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
                 <button
                   type="button"
                   onClick={closeMobileFilters}
                   className="h-12 w-full bg-espresso text-sm font-medium text-alabaster hover:bg-coffee transition-colors duration-150 tabular-nums"
                 >
-                  Show {filtered.length} results
+                  Show {filtered.length} {filtered.length === 1 ? "slipper" : "slippers"}
                 </button>
               </div>
             </motion.aside>

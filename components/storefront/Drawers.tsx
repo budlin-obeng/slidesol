@@ -5,26 +5,45 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { X, Search, Minus, Plus, Trash2, ArrowRight } from "lucide-react";
+import {
+  X,
+  Search,
+  Minus,
+  Plus,
+  Trash2,
+  ArrowRight,
+  Heart,
+  MessageCircle,
+} from "lucide-react";
 import { useStore } from "@/components/providers/StoreProvider";
+import { isClerkConfiguredClient } from "@/components/providers/ClerkWrapper";
 import { useDialogAccessibility } from "@/components/storefront/useDialogAccessibility";
 import { CURRENCY_LIST, CurrencyCode, formatMoney, formatGHS } from "@/lib/currency";
+import { SITE_CONFIG } from "@/lib/site-config";
 import type { SerializedProduct } from "@/lib/catalog-service";
 
 const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+const FALLBACK_PRODUCT_IMAGE = "/images/products/sld-001-speaker.jpg";
 
 export function StoreDrawers() {
   const {
     activeDrawer,
+    openDrawer,
     closeDrawer,
+    quickAddProduct,
+    closeQuickAdd,
     bag,
     bagSubtotalGHS,
+    addToBag,
     updateBagQuantity,
     removeFromBag,
     bagItemKey,
     currency,
     setCurrency,
+    isSignedIn,
+    wishlist,
   } = useStore();
+  const clerkConfigured = isClerkConfiguredClient();
 
   const pathname = usePathname();
   const prefersReducedMotion = useReducedMotion();
@@ -32,6 +51,9 @@ export function StoreDrawers() {
   const [results, setResults] = useState<SerializedProduct[]>([]);
   const [searching, setSearching] = useState(false);
   const [hasLoadedSearch, setHasLoadedSearch] = useState(false);
+  const [quickAddVariantIndex, setQuickAddVariantIndex] = useState(0);
+  const [quickAddSize, setQuickAddSize] = useState<string | null>(null);
+  const [quickAddHint, setQuickAddHint] = useState(false);
 
   const navDialogRef = useDialogAccessibility<HTMLElement>(activeDrawer === "nav", closeDrawer);
   const searchDialogRef = useDialogAccessibility<HTMLElement>(
@@ -39,21 +61,46 @@ export function StoreDrawers() {
     closeDrawer
   );
   const bagDialogRef = useDialogAccessibility<HTMLElement>(activeDrawer === "bag", closeDrawer);
+  const quickAddDialogRef = useDialogAccessibility<HTMLElement>(
+    quickAddProduct !== null,
+    closeQuickAdd
+  );
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Close open drawers on route change (including browser Back/Forward)
+  // Reset Quick-Add selection whenever a different product is opened
+  useEffect(() => {
+    if (!quickAddProduct) {
+      setQuickAddSize(null);
+      setQuickAddHint(false);
+      return;
+    }
+    const firstInStockIdx = quickAddProduct.variants.findIndex((v) =>
+      v.sizes.some((s) => s.stock > 0)
+    );
+    const resolvedIdx = firstInStockIdx >= 0 ? firstInStockIdx : 0;
+    setQuickAddVariantIndex(resolvedIdx);
+    const inStockSizes =
+      quickAddProduct.variants[resolvedIdx]?.sizes.filter((s) => s.stock > 0) || [];
+    setQuickAddSize(inStockSizes.length === 1 ? inStockSizes[0].size : null);
+    setQuickAddHint(false);
+  }, [quickAddProduct]);
+
+  // Close open drawers and quick-add sheet on route change (including browser Back/Forward)
   useEffect(() => {
     closeDrawer();
-  }, [pathname, closeDrawer]);
+    closeQuickAdd();
+  }, [pathname, closeDrawer, closeQuickAdd]);
+
+  const isAnyOverlayOpen = activeDrawer !== "none" || quickAddProduct !== null;
 
   useEffect(() => {
-    if (activeDrawer === "none") return;
+    if (!isAnyOverlayOpen) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [activeDrawer]);
+  }, [isAnyOverlayOpen]);
 
   // Focus search input after slide-in on fine-pointer desktop only (prevents mobile keyboard jump)
   useEffect(() => {
@@ -112,9 +159,52 @@ export function StoreDrawers() {
   const hasOutOfStockItem = bag.some((item) => item.maxStock <= 0);
   const trimmedQuery = query.trim();
 
+  const bagWhatsAppUrl = (() => {
+    const lines = bag.map(
+      (item) =>
+        `${item.quantity}x ${item.name} (${item.productCode}, ${item.color}, EU ${item.size})`
+    );
+    const message =
+      lines.length > 0
+        ? `Hello SLIDESOL, I have a question about my bag: ${lines.join("; ")}.`
+        : "Hello SLIDESOL, I have a question about an order.";
+    return `https://wa.me/${SITE_CONFIG.contact.whatsappNumber}?text=${encodeURIComponent(
+      message
+    )}`;
+  })();
+
+  const selectedQuickAddVariant =
+    quickAddProduct?.variants[quickAddVariantIndex] || quickAddProduct?.variants[0] || null;
+  const selectedQuickAddSizeObj =
+    selectedQuickAddVariant?.sizes.find((s) => s.size === quickAddSize) || null;
+
+  function handleQuickAddSubmit() {
+    if (!quickAddProduct || !selectedQuickAddVariant) return;
+    if (!selectedQuickAddSizeObj || selectedQuickAddSizeObj.stock <= 0) {
+      setQuickAddHint(true);
+      return;
+    }
+
+    addToBag({
+      productId: quickAddProduct._id,
+      productCode: quickAddProduct.productCode,
+      name: quickAddProduct.name,
+      slug: quickAddProduct.slug,
+      image: quickAddProduct.images.speaker || FALLBACK_PRODUCT_IMAGE,
+      color: selectedQuickAddVariant.colorName,
+      colorHex: selectedQuickAddVariant.colorHex,
+      size: selectedQuickAddSizeObj.size,
+      quantity: 1,
+      unitPriceGHS: quickAddProduct.priceGHS,
+      maxStock: selectedQuickAddSizeObj.stock,
+    });
+    closeQuickAdd();
+    openDrawer("bag");
+  }
+
   return (
     <AnimatePresence>
-      {activeDrawer !== "none" && (
+      {isAnyOverlayOpen && (
         <>
           <motion.div
             key="backdrop"
@@ -122,9 +212,13 @@ export function StoreDrawers() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={backdropTransition}
-            onClick={closeDrawer}
+            onClick={() => {
+              closeDrawer();
+              closeQuickAdd();
+            }}
             aria-hidden="true"
-            className="fixed inset-0 z-50 bg-espresso/45 print:hidden"
+            style={{ backgroundColor: "rgba(31, 24, 20, 0.48)" }}
+            className="fixed inset-0 z-50 print:hidden"
           />
 
           {/* Navigation Drawer (Left) */}
@@ -140,9 +234,9 @@ export function StoreDrawers() {
               animate={prefersReducedMotion ? { opacity: 1 } : { x: 0 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { x: "-100%" }}
               transition={drawerTransition}
-              className="fixed left-0 top-0 z-50 flex h-[100dvh] w-full max-w-[92vw] sm:max-w-sm flex-col bg-alabaster border-r border-hairline focus:outline-none print:hidden"
+              className="fixed left-0 top-0 z-50 flex h-[100dvh] w-full max-w-[92vw] sm:max-w-sm flex-col bg-alabaster text-espresso border-r border-hairline focus:outline-none print:hidden"
             >
-              <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-5 sm:px-6">
+              <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-6">
                 <span className="font-serif text-lg tracking-[0.2em] uppercase">
                   SLIDESOL
                 </span>
@@ -156,23 +250,44 @@ export function StoreDrawers() {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-6 sm:py-8">
-                <div className="space-y-0.5">
+              {/* Top Utility Band: Currency Selector for Easy Diaspora Access */}
+              <div className="shrink-0 border-b border-hairline bg-beige/40 px-6 py-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs text-ink-muted">Currency</span>
+                  <div className="flex items-center gap-1.5" role="group" aria-label="Currency">
+                    {CURRENCY_LIST.map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        aria-pressed={currency === code}
+                        onClick={() => setCurrency(code as CurrencyCode)}
+                        className={`min-h-[36px] min-w-[44px] px-2 text-xs font-medium tabular-nums border transition-colors duration-150 ${
+                          currency === code
+                            ? "border-espresso bg-espresso text-alabaster"
+                            : "border-hairline bg-alabaster text-espresso hover:border-espresso"
+                        }`}
+                      >
+                        {code}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-6 py-7 sm:py-8 pb-[calc(1.75rem+env(safe-area-inset-bottom))]">
+                <div className="space-y-1">
                   {[
                     { href: "/", label: "Home" },
                     { href: "/collections/new-in", label: "New in" },
                     { href: "/collections/women", label: "Women" },
                     { href: "/collections/men", label: "Men" },
-                    { href: "/collections/all", label: "All collections" },
-                    { href: "/collections/atelier-core", label: "Atelier Core" },
-                    { href: "/collections/harmattan-resort", label: "Harmattan Resort" },
-                    { href: "/collections/coastal-edit", label: "Coastal Edit" },
+                    { href: "/collections/all", label: "All slippers" },
                   ].map((item) => (
                     <Link
                       key={item.href}
                       href={item.href}
                       onClick={closeDrawer}
-                      className="flex min-h-[44px] items-center justify-between font-serif text-xl sm:text-2xl text-espresso hover:text-coffee transition-colors duration-150"
+                      className="flex min-h-[48px] items-center justify-between font-serif text-2xl text-espresso hover:text-coffee transition-colors duration-150"
                     >
                       <span>{item.label}</span>
                       <ArrowRight size={16} strokeWidth={1.5} className="shrink-0 text-ink-muted" />
@@ -180,52 +295,44 @@ export function StoreDrawers() {
                   ))}
                 </div>
 
-                <div className="mt-6 border-t border-hairline pt-5 space-y-0.5 text-sm text-ink-secondary">
+                <div className="mt-7 border-t border-hairline pt-6 space-y-1 text-sm text-ink-secondary">
+                  <Link
+                    href={isSignedIn ? "/account" : clerkConfigured ? "/sign-in" : "/account"}
+                    onClick={closeDrawer}
+                    className="flex min-h-[44px] items-center font-medium text-espresso hover:text-coffee transition-colors duration-150"
+                  >
+                    {isSignedIn ? "My account" : "Sign in"}
+                  </Link>
                   <Link href="/fit-finder" onClick={closeDrawer} className="flex min-h-[44px] items-center hover:text-espresso">
-                    Foot size scanner
+                    Size &amp; fit finder
                   </Link>
                   <Link href="/ghana-delivery" onClick={closeDrawer} className="flex min-h-[44px] items-center hover:text-espresso">
                     Ghana delivery
                   </Link>
+                  <Link href="/track" onClick={closeDrawer} className="flex min-h-[44px] items-center hover:text-espresso">
+                    Track order
+                  </Link>
                   <Link href="/faq" onClick={closeDrawer} className="flex min-h-[44px] items-center hover:text-espresso">
                     FAQ
                   </Link>
-                  <Link href="/our-story" onClick={closeDrawer} className="flex min-h-[44px] items-center hover:text-espresso">
-                    Our story
-                  </Link>
-                  <Link href="/track" onClick={closeDrawer} className="flex min-h-[44px] items-center hover:text-espresso">
-                    Track your order
-                  </Link>
-                  <Link href="/account" onClick={closeDrawer} className="flex min-h-[44px] items-center hover:text-espresso">
-                    My SLIDESOL
+                  <Link href="/account?tab=wishlist" onClick={closeDrawer} className="flex min-h-[44px] items-center justify-between hover:text-espresso">
+                    <span className="inline-flex items-center gap-2">
+                      <Heart size={16} strokeWidth={1.5} />
+                      <span>Wishlist</span>
+                    </span>
+                    {wishlist.length > 0 && (
+                      <span className="text-xs tabular-nums text-ink-muted">{wishlist.length}</span>
+                    )}
                   </Link>
                   <Link href="/stores" onClick={closeDrawer} className="flex min-h-[44px] items-center hover:text-espresso">
                     Store locator
                   </Link>
-                  <Link href="/client-services" onClick={closeDrawer} className="flex min-h-[44px] items-center hover:text-espresso">
-                    Client services
+                  <Link href="/our-story" onClick={closeDrawer} className="flex min-h-[44px] items-center hover:text-espresso">
+                    Our story
                   </Link>
-                </div>
-
-                <div className="mt-6 border-t border-hairline pt-6 pb-[env(safe-area-inset-bottom)]">
-                  <p className="text-xs text-ink-muted mb-3">Preview currency</p>
-                  <div className="grid grid-cols-4 gap-2">
-                    {CURRENCY_LIST.map((code) => (
-                      <button
-                        key={code}
-                        type="button"
-                        aria-pressed={currency === code}
-                        onClick={() => setCurrency(code as CurrencyCode)}
-                        className={`min-h-[44px] px-3 text-xs font-medium tabular-nums border transition-colors duration-150 ${
-                          currency === code
-                            ? "border-espresso bg-espresso text-alabaster"
-                            : "border-hairline text-espresso hover:border-espresso"
-                        }`}
-                      >
-                        {code}
-                      </button>
-                    ))}
-                  </div>
+                  <Link href="/client-services" onClick={closeDrawer} className="flex min-h-[44px] items-center hover:text-espresso">
+                    Contact us
+                  </Link>
                 </div>
               </div>
             </motion.aside>
@@ -244,10 +351,10 @@ export function StoreDrawers() {
               animate={prefersReducedMotion ? { opacity: 1 } : { x: 0 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { x: "100%" }}
               transition={drawerTransition}
-              className="fixed right-0 top-0 z-50 flex h-[100dvh] w-full max-w-[92vw] sm:max-w-md flex-col bg-alabaster border-l border-hairline focus:outline-none print:hidden"
+              className="fixed right-0 top-0 z-50 flex h-[100dvh] w-full max-w-[92vw] sm:max-w-md flex-col bg-alabaster text-espresso border-l border-hairline focus:outline-none print:hidden"
             >
-              <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-5 sm:px-6">
-                <span className="text-sm font-medium text-espresso">Search catalog</span>
+              <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-6">
+                <span className="text-sm font-medium text-espresso">Search</span>
                 <button
                   type="button"
                   onClick={closeDrawer}
@@ -258,11 +365,11 @@ export function StoreDrawers() {
                 </button>
               </div>
 
-              <div className="shrink-0 border-b border-hairline px-5 py-4 sm:px-6">
+              <div className="shrink-0 border-b border-hairline px-6 py-4">
                 <label htmlFor="drawer-search-input" className="sr-only">
-                  Search slippers by name or catalog code
+                  Search slippers by name or code
                 </label>
-                <div className="flex items-center gap-2 border border-hairline bg-studio pl-3 pr-1 h-11 focus-within:border-espresso transition-colors duration-150">
+                <div className="flex items-center gap-2 border border-hairline bg-studio pl-3 pr-1 h-12 focus-within:border-espresso transition-colors duration-150">
                   <Search size={16} strokeWidth={1.5} className="shrink-0 text-ink-muted" />
                   <input
                     id="drawer-search-input"
@@ -270,8 +377,8 @@ export function StoreDrawers() {
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search by name or code (e.g. SLD-001)"
-                    className="h-full w-full min-w-0 bg-transparent text-sm text-espresso placeholder:text-ink-muted focus:outline-none"
+                    placeholder="Search slippers or code"
+                    className="h-full w-full min-w-0 bg-transparent text-base sm:text-sm text-espresso placeholder:text-ink-muted focus:outline-none"
                   />
                   {query && (
                     <button
@@ -285,13 +392,13 @@ export function StoreDrawers() {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6 pb-[env(safe-area-inset-bottom)]">
+              <div className="flex-1 overflow-y-auto px-6 py-6 pb-[env(safe-area-inset-bottom)]">
                 <div className="flex items-center justify-between mb-4" aria-live="polite">
                   <span className="text-xs text-ink-muted">
-                    {trimmedQuery ? "Matching slippers" : "Featured catalog"}
+                    {trimmedQuery ? "Results" : "Available"}
                   </span>
                   <span className="text-xs text-ink-muted tabular-nums">
-                    {searching || !hasLoadedSearch ? "Searching" : `${results.length} results`}
+                    {searching || !hasLoadedSearch ? "Searching" : `${results.length} found`}
                   </span>
                 </div>
 
@@ -299,11 +406,11 @@ export function StoreDrawers() {
                   <div className="divide-y divide-hairline" aria-label="Loading search results">
                     {[0, 1, 2].map((idx) => (
                       <div key={idx} className="flex items-center gap-4 py-4">
-                        <div className="h-20 w-16 shrink-0 border border-hairline bg-beige/50" />
+                        <div className="h-20 w-16 shrink-0 border border-hairline bg-beige" />
                         <div className="flex-1 space-y-2">
-                          <div className="h-3 w-16 bg-beige/70" />
-                          <div className="h-4 w-40 bg-beige/60" />
-                          <div className="h-3 w-20 bg-beige/50" />
+                          <div className="h-3 w-16 bg-beige" />
+                          <div className="h-4 w-40 bg-beige" />
+                          <div className="h-3 w-20 bg-beige" />
                         </div>
                       </div>
                     ))}
@@ -311,8 +418,8 @@ export function StoreDrawers() {
                 ) : results.length === 0 ? (
                   <p className="text-sm text-ink-secondary py-8" role="status">
                     {trimmedQuery
-                      ? `No slippers matched "${trimmedQuery}". Try searching by model name or catalog code such as SLD-001.`
-                      : "No featured slippers are currently available."}
+                      ? `No slippers found for "${trimmedQuery}".`
+                      : "No slippers available right now."}
                   </p>
                 ) : (
                   <div className="divide-y divide-hairline">
@@ -364,11 +471,11 @@ export function StoreDrawers() {
               animate={prefersReducedMotion ? { opacity: 1 } : { x: 0 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { x: "100%" }}
               transition={drawerTransition}
-              className="fixed right-0 top-0 z-50 flex h-[100dvh] w-full max-w-[92vw] sm:max-w-md flex-col bg-alabaster border-l border-hairline focus:outline-none print:hidden"
+              className="fixed right-0 top-0 z-50 flex h-[100dvh] w-full max-w-[92vw] sm:max-w-md flex-col bg-alabaster text-espresso border-l border-hairline focus:outline-none print:hidden"
             >
-              <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-5 sm:px-6">
+              <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-6">
                 <span className="text-sm font-medium text-espresso tabular-nums">
-                  Shopping bag ({bag.reduce((s, i) => s + i.quantity, 0)})
+                  Bag ({bag.reduce((s, i) => s + i.quantity, 0)})
                 </span>
                 <button
                   type="button"
@@ -384,26 +491,26 @@ export function StoreDrawers() {
                 <div className="flex flex-1 flex-col items-center justify-center px-6 sm:px-8 text-center">
                   <p className="font-serif text-2xl text-espresso">Your bag is empty</p>
                   <p className="mt-2 text-sm text-ink-secondary">
-                    Explore curated imported leather, suede, and sculpted luxury slippers.
+                    Add a pair to get started.
                   </p>
                   <Link
                     href="/collections/all"
                     onClick={closeDrawer}
-                    className="mt-6 inline-flex min-h-[44px] items-center justify-center bg-espresso px-6 text-sm font-medium text-alabaster hover:bg-coffee transition-colors duration-150"
+                    className="mt-6 inline-flex min-h-[48px] items-center justify-center bg-espresso px-7 text-sm font-medium text-alabaster hover:bg-coffee transition-colors duration-150"
                   >
-                    Explore slippers
+                    Shop slippers
                   </Link>
                 </div>
               ) : (
                 <>
-                  <div className="flex-1 overflow-y-auto px-5 sm:px-6 divide-y divide-hairline">
+                  <div className="flex-1 overflow-y-auto px-6 divide-y divide-hairline">
                     {bag.map((item) => {
                       const key = bagItemKey(item);
                       const isSoldOut = item.maxStock <= 0;
                       const atMin = item.quantity <= 1 || isSoldOut;
                       const atMax = isSoldOut || item.quantity >= item.maxStock;
                       return (
-                        <div key={key} className="flex gap-3.5 sm:gap-4 py-4 sm:py-5">
+                        <div key={key} className="flex gap-4 py-5">
                           <Link
                             href={`/product/${item.slug}`}
                             onClick={closeDrawer}
@@ -444,13 +551,13 @@ export function StoreDrawers() {
                                 {item.color} · EU {item.size}
                               </p>
                               {isSoldOut && (
-                                <p role="alert" className="mt-1 text-xs font-medium text-red-700">
-                                  Sold out — remove this pair to continue
+                                <p role="alert" className="mt-1 text-xs font-medium text-[#9B2C2C]">
+                                  Sold out — remove to continue.
                                 </p>
                               )}
                             </div>
 
-                            <div className="mt-3 flex items-center justify-between gap-2">
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                               <div className="flex items-center border border-hairline bg-studio">
                                 <button
                                   type="button"
@@ -485,38 +592,30 @@ export function StoreDrawers() {
                     })}
                   </div>
 
-                  <div className="shrink-0 border-t border-hairline bg-alabaster px-5 py-5 sm:px-6 sm:py-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-2.5">
-                    <div className="flex items-center justify-between text-xs text-ink-secondary tabular-nums">
+                  <div className="shrink-0 border-t border-hairline bg-alabaster px-6 py-5 sm:py-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-3">
+                    <div className="flex items-center justify-between text-sm font-medium text-espresso tabular-nums">
                       <span>Subtotal</span>
                       <span>{formatMoney(bagSubtotalGHS, currency)}</span>
                     </div>
-                    <div className="flex items-center justify-between text-xs text-ink-secondary tabular-nums">
-                      <span>Delivery (Accra Speedaf min.)</span>
-                      <span>From {formatMoney(40, currency)}</span>
-                    </div>
-                    <div className="flex items-center justify-between border-t border-hairline pt-2.5 text-sm font-medium text-espresso tabular-nums">
-                      <span>Estimated total (Accra min.)</span>
-                      <span>{formatMoney(bagSubtotalGHS + 40, currency)}</span>
-                    </div>
                     {currency !== "GHS" && (
                       <p className="text-[11px] text-ink-muted tabular-nums">
-                        Paystack checkout settles in GHS: {formatGHS(bagSubtotalGHS)} + delivery
+                        Paid in GHS at checkout: {formatGHS(bagSubtotalGHS)}.
                       </p>
                     )}
-                    <p className="text-[11px] text-ink-muted">
-                      Discount codes and exact Speedaf Ghana, in-store pickup, or DHL International rates apply at checkout.
+                    <p className="text-xs text-ink-muted">
+                      Free store pickup · Delivery from GHS 40 at checkout.
                     </p>
                     {hasOutOfStockItem ? (
                       <div className="space-y-2 pt-1">
-                        <p role="alert" className="text-xs font-medium text-red-700">
-                          One or more pairs in your bag sold out. Remove unavailable items before checkout.
+                        <p role="alert" className="text-xs font-medium text-[#9B2C2C]">
+                          Remove sold-out items to continue.
                         </p>
                         <button
                           type="button"
                           disabled
-                          className="flex min-h-[48px] w-full items-center justify-center bg-espresso/45 text-sm font-medium text-alabaster cursor-not-allowed"
+                          className="flex min-h-[48px] w-full items-center justify-center bg-espresso opacity-50 text-sm font-medium text-alabaster cursor-not-allowed"
                         >
-                          Remove sold-out items to checkout
+                          Remove sold-out items
                         </button>
                       </div>
                     ) : (
@@ -525,12 +624,182 @@ export function StoreDrawers() {
                         onClick={closeDrawer}
                         className="mt-1 flex min-h-[48px] w-full items-center justify-center bg-espresso text-sm font-medium text-alabaster hover:bg-coffee transition-colors duration-150"
                       >
-                        Proceed to checkout
+                        Checkout
                       </Link>
                     )}
+                    <a
+                      href={bagWhatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 border border-hairline bg-alabaster px-4 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150"
+                    >
+                      <MessageCircle size={16} strokeWidth={1.5} />
+                      <span>Questions? Message us on WhatsApp</span>
+                    </a>
                   </div>
                 </>
               )}
+            </motion.aside>
+          )}
+
+          {/* Quick-Add Size Sheet (Bottom sheet on mobile < 640px, Right slide-over on desktop) */}
+          {quickAddProduct && selectedQuickAddVariant && (
+            <motion.aside
+              key="quick-add-sheet"
+              ref={quickAddDialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Quick add ${quickAddProduct.name}`}
+              tabIndex={-1}
+              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 24 }}
+              transition={drawerTransition}
+              className="fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] w-full flex-col border-t border-hairline bg-alabaster text-espresso focus:outline-none sm:inset-y-0 sm:left-auto sm:right-0 sm:h-[100dvh] sm:max-h-none sm:max-w-md sm:border-t-0 sm:border-l print:hidden"
+            >
+              <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-6">
+                <span className="text-sm font-medium text-espresso">Quick add</span>
+                <button
+                  type="button"
+                  onClick={closeQuickAdd}
+                  aria-label="Close quick add"
+                  className="flex h-11 w-11 -mr-2 items-center justify-center text-espresso hover:opacity-70"
+                >
+                  <X size={18} strokeWidth={1.5} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+                {/* Product Summary */}
+                <div className="flex items-start gap-4 border-b border-hairline pb-5">
+                  <div className="relative h-24 w-20 shrink-0 overflow-hidden border border-hairline bg-studio">
+                    <Image
+                      src={quickAddProduct.images.speaker || FALLBACK_PRODUCT_IMAGE}
+                      alt={quickAddProduct.name}
+                      fill
+                      sizes="80px"
+                      className="object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-[11px] uppercase tracking-[0.12em] text-ink-muted tabular-nums">
+                      {quickAddProduct.productCode}
+                    </p>
+                    <p className="text-base font-medium leading-snug text-espresso">
+                      {quickAddProduct.name}
+                    </p>
+                    <p className="text-sm text-ink-secondary tabular-nums">
+                      {formatMoney(quickAddProduct.priceGHS, currency)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Color Selector (if multiple variants) */}
+                {quickAddProduct.variants.length > 1 && (
+                  <div className="space-y-2.5">
+                    <p className="text-xs text-ink-muted">
+                      Color:{" "}
+                      <span className="font-medium text-espresso">
+                        {selectedQuickAddVariant.colorName}
+                      </span>
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {quickAddProduct.variants.map((variant, idx) => {
+                        const active = idx === quickAddVariantIndex;
+                        return (
+                          <button
+                            key={variant.colorName}
+                            type="button"
+                            onClick={() => {
+                              setQuickAddVariantIndex(idx);
+                              const nextInStock = variant.sizes.filter((s) => s.stock > 0);
+                              setQuickAddSize(
+                                nextInStock.length === 1 ? nextInStock[0].size : null
+                              );
+                              setQuickAddHint(false);
+                            }}
+                            aria-pressed={active}
+                            className={`inline-flex min-h-[40px] items-center gap-2 border px-3 text-xs font-medium transition-colors duration-150 ${
+                              active
+                                ? "border-espresso bg-studio text-espresso"
+                                : "border-hairline bg-alabaster text-ink-secondary hover:border-espresso"
+                            }`}
+                          >
+                            <span
+                              style={{ backgroundColor: variant.colorHex }}
+                              className="h-3 w-3 border border-hairline"
+                            />
+                            <span>{variant.colorName}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* EU Size Grid */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-medium text-espresso">Select EU size</p>
+                    <Link
+                      href="/fit-finder"
+                      onClick={closeQuickAdd}
+                      className="text-xs text-ink-muted underline underline-offset-4 hover:text-espresso"
+                    >
+                      Size &amp; fit finder
+                    </Link>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
+                    {selectedQuickAddVariant.sizes.map((sz) => {
+                      const outOfStock = sz.stock <= 0;
+                      const selected = quickAddSize === sz.size;
+                      return (
+                        <button
+                          key={sz.size}
+                          type="button"
+                          disabled={outOfStock}
+                          aria-pressed={selected}
+                          onClick={() => {
+                            setQuickAddSize(sz.size);
+                            setQuickAddHint(false);
+                          }}
+                          className={`flex min-h-[44px] items-center justify-center border text-xs font-medium tabular-nums transition-colors duration-150 ${
+                            outOfStock
+                              ? "border-hairline bg-beige/40 text-ink-muted line-through opacity-50 cursor-not-allowed"
+                              : selected
+                                ? "border-espresso bg-espresso text-alabaster"
+                                : "border-hairline bg-studio text-espresso hover:border-espresso"
+                          }`}
+                        >
+                          {sz.size}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {quickAddHint && (
+                    <p role="alert" className="text-xs font-medium text-[#9B2C2C]">
+                      Select an available EU size to continue.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="shrink-0 border-t border-hairline bg-alabaster px-6 py-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-2.5">
+                <button
+                  type="button"
+                  onClick={handleQuickAddSubmit}
+                  className="flex min-h-[48px] w-full items-center justify-center bg-espresso text-sm font-medium text-alabaster hover:bg-coffee transition-colors duration-150"
+                >
+                  Add to bag
+                </button>
+                <Link
+                  href={`/product/${quickAddProduct.slug}`}
+                  onClick={closeQuickAdd}
+                  className="flex min-h-[40px] w-full items-center justify-center text-xs font-medium text-ink-secondary hover:text-espresso transition-colors duration-150"
+                >
+                  View full details
+                </Link>
+              </div>
             </motion.aside>
           )}
         </>

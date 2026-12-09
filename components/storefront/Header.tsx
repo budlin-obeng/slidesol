@@ -44,68 +44,68 @@ const PANEL_CONTENT: Record<
   }
 > = {
   women: {
-    primaryHeading: "Women's slippers",
+    primaryHeading: "Women",
     primaryLinks: [
-      { label: "All women's slippers", href: "/collections/women" },
-      { label: "New arrivals", href: "/collections/new-in" },
-      { label: "Best sellers", href: "/collections/best-sellers" },
-      { label: "Unisex archive", href: "/collections/unisex" },
+      { label: "Women", href: "/collections/women" },
+      { label: "New in", href: "/collections/new-in" },
+      { label: "Unisex", href: "/collections/unisex" },
+      { label: "All slippers", href: "/collections/all" },
     ],
-    secondaryHeading: "Curated edits",
+    secondaryHeading: "Client care",
     secondaryLinks: [
-      { label: "Coastal Edit", href: "/collections/coastal-edit" },
-      { label: "Harmattan Resort", href: "/collections/harmattan-resort" },
-      { label: "Foot size scanner", href: "/fit-finder" },
+      { label: "Size & fit finder", href: "/fit-finder" },
+      { label: "Track order", href: "/track" },
+      { label: "Our story", href: "/our-story" },
     ],
     feature: {
-      code: "Women's edit",
-      title: "Women's Slippers",
-      subtitle: "Sculpted leather slides, soft padded bridges, and refined warm-climate silhouettes.",
+      code: "Women",
+      title: "Women's slippers",
+      subtitle: "Soft leather and suede.",
       href: "/collections/women",
       image: "/images/products/sld-004-speaker.jpg",
     },
   },
   men: {
-    primaryHeading: "Men's slippers",
+    primaryHeading: "Men",
     primaryLinks: [
-      { label: "All men's slippers", href: "/collections/men" },
-      { label: "New arrivals", href: "/collections/new-in" },
-      { label: "Best sellers", href: "/collections/best-sellers" },
-      { label: "Unisex archive", href: "/collections/unisex" },
+      { label: "Men", href: "/collections/men" },
+      { label: "New in", href: "/collections/new-in" },
+      { label: "Unisex", href: "/collections/unisex" },
+      { label: "All slippers", href: "/collections/all" },
     ],
-    secondaryHeading: "Curated edits",
+    secondaryHeading: "Client care",
     secondaryLinks: [
-      { label: "Atelier Core", href: "/collections/atelier-core" },
-      { label: "Harmattan Resort", href: "/collections/harmattan-resort" },
-      { label: "Foot size scanner", href: "/fit-finder" },
+      { label: "Size & fit finder", href: "/fit-finder" },
+      { label: "Track order", href: "/track" },
+      { label: "Our story", href: "/our-story" },
     ],
     feature: {
-      code: "Men's edit",
-      title: "Men's Slippers",
-      subtitle: "Full-grain calfskin, woven espresso uppers, and low stacked leather soles.",
+      code: "Men",
+      title: "Men's slippers",
+      subtitle: "Classic leather slides.",
       href: "/collections/men",
       image: "/images/products/sld-003-speaker.jpg",
     },
   },
   collections: {
-    primaryHeading: "SLIDESOL collections",
+    primaryHeading: "Shop",
     primaryLinks: [
       { label: "All slippers", href: "/collections/all" },
-      { label: "Atelier Core", href: "/collections/atelier-core" },
-      { label: "Harmattan Resort", href: "/collections/harmattan-resort" },
-      { label: "Coastal Edit", href: "/collections/coastal-edit" },
+      { label: "New in", href: "/collections/new-in" },
+      { label: "Women", href: "/collections/women" },
+      { label: "Men", href: "/collections/men" },
+      { label: "Unisex", href: "/collections/unisex" },
     ],
-    secondaryHeading: "Services & discovery",
+    secondaryHeading: "Discover",
     secondaryLinks: [
-      { label: "Foot size scanner", href: "/fit-finder" },
-      { label: "Ghana delivery guide", href: "/ghana-delivery" },
-      { label: "Track your order", href: "/track" },
-      { label: "FAQ & client services", href: "/faq" },
+      { label: "Size & fit finder", href: "/fit-finder" },
+      { label: "Track order", href: "/track" },
+      { label: "Our story", href: "/our-story" },
     ],
     feature: {
-      code: "Seasonal archive",
-      title: "New Arrivals",
-      subtitle: "Explore the latest Atelier Core, Coastal Edit, and Harmattan Resort releases.",
+      code: "Latest",
+      title: "New in",
+      subtitle: "Fresh styles in stock.",
       href: "/collections/new-in",
       image: "/images/products/sld-001-speaker.jpg",
     },
@@ -214,9 +214,9 @@ export function Header() {
 
   const accountIconLink = (
     <Link
-      href="/account"
-      aria-label="My SLIDESOL account"
-      className="hidden sm:flex h-11 w-10 items-center justify-center transition-opacity duration-150 hover:opacity-70"
+      href={clerkConfigured ? "/sign-in" : "/account"}
+      aria-label="Sign in or My account"
+      className="flex h-11 w-11 lg:w-10 items-center justify-center transition-opacity duration-150 hover:opacity-70"
     >
       <User size={18} strokeWidth={1.5} />
     </Link>
@@ -235,12 +235,12 @@ export function Header() {
       <header
         className={`fixed inset-x-0 top-0 z-40 h-16 transition-[background-color,border-color,color] duration-300 ease-editorial ${
           isTransparent
-            ? "bg-transparent text-alabaster border-b border-transparent"
-            : "bg-alabaster/95 backdrop-blur-xs text-espresso border-b border-hairline"
+            ? "bg-transparent text-[#FAF8F5] border-b border-transparent"
+            : "bg-[#FAF8F5] text-[#1F1814] border-b border-[#D8CFC4]"
         }`}
       >
-        <div className="mx-auto grid h-full max-w-[1440px] grid-cols-[auto_1fr_auto] sm:grid-cols-[1fr_auto_1fr] items-center gap-1.5 sm:gap-2 px-3 sm:px-6 lg:gap-4 lg:px-8 xl:px-10">
-          {/* Left Navigation */}
+        <div className="mx-auto grid h-full max-w-[1440px] grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 sm:px-6 lg:gap-4 lg:px-8 xl:px-10">
+          {/* Left Navigation (Mobile: Menu + Search for exact center balance) */}
           <div className="flex min-w-0 items-center justify-self-start">
             <button
               type="button"
@@ -249,6 +249,15 @@ export function Header() {
               className="flex h-11 w-11 -ml-2 items-center justify-center lg:hidden transition-opacity duration-150 hover:opacity-70"
             >
               <Menu size={18} strokeWidth={1.5} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleOpenDrawer("search")}
+              aria-label="Search slippers"
+              className="flex h-11 w-11 items-center justify-center sm:hidden transition-opacity duration-150 hover:opacity-70"
+            >
+              <Search size={18} strokeWidth={1.5} />
             </button>
 
             <nav
@@ -286,13 +295,13 @@ export function Header() {
           {/* Center Wordmark */}
           <Link
             href="/"
-            className="justify-self-center whitespace-nowrap font-serif text-[16px] tracking-[0.14em] sm:text-[22px] sm:tracking-[0.22em] xl:text-[24px] font-normal uppercase transition-opacity duration-150 hover:opacity-80"
+            className="justify-self-center whitespace-nowrap font-serif text-[18px] tracking-[0.18em] sm:text-[22px] sm:tracking-[0.22em] xl:text-[24px] font-normal uppercase transition-opacity duration-150 hover:opacity-80"
           >
             SLIDESOL
           </Link>
 
           {/* Right Controls */}
-          <div className="flex min-w-0 items-center justify-self-end gap-0 sm:gap-2 lg:gap-1.5 xl:gap-3.5 -mr-1.5 sm:mr-0">
+          <div className="flex min-w-0 items-center justify-self-end gap-0 sm:gap-1.5 lg:gap-1.5 xl:gap-3.5 -mr-2 sm:mr-0">
             <label className="sr-only" htmlFor="currency-switcher">
               Preview currency
             </label>
@@ -302,12 +311,12 @@ export function Header() {
               onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
               className={`hidden sm:block h-11 bg-transparent text-[12px] xl:text-[13px] font-medium tabular-nums cursor-pointer pr-1 ${
                 isTransparent
-                  ? "text-alabaster focus-visible:outline-alabaster"
-                  : "text-espresso"
+                  ? "text-[#FAF8F5] focus-visible:outline-[#FAF8F5]"
+                  : "text-[#1F1814]"
               }`}
             >
               {CURRENCY_LIST.map((code) => (
-                <option key={code} value={code} className="bg-alabaster text-espresso">
+                <option key={code} value={code} className="bg-[#FAF8F5] text-[#1F1814]">
                   {code}
                 </option>
               ))}
@@ -317,21 +326,21 @@ export function Header() {
               type="button"
               onClick={() => handleOpenDrawer("search")}
               aria-label="Search slippers"
-              className="flex h-11 w-11 sm:w-10 items-center justify-center transition-opacity duration-150 hover:opacity-70"
+              className="hidden sm:flex h-11 w-11 lg:w-10 items-center justify-center transition-opacity duration-150 hover:opacity-70"
             >
               <Search size={18} strokeWidth={1.5} />
             </button>
 
-            {clerkConfigured ? (
-              <>
-                <Show when="signed-out">{accountIconLink}</Show>
-                <div className="hidden sm:flex items-center">
+            <div className="flex h-11 w-11 lg:w-10 shrink-0 items-center justify-center">
+              {clerkConfigured ? (
+                <>
+                  <Show when="signed-out">{accountIconLink}</Show>
                   <ClerkUserControl />
-                </div>
-              </>
-            ) : (
-              accountIconLink
-            )}
+                </>
+              ) : (
+                accountIconLink
+              )}
+            </div>
 
             <Link
               href="/account?tab=wishlist"
@@ -340,7 +349,7 @@ export function Header() {
                   ? `Wishlist (${wishlist.length} saved)`
                   : "Wishlist"
               }
-              className="relative flex h-11 w-11 sm:w-10 items-center justify-center transition-opacity duration-150 hover:opacity-70"
+              className="hidden sm:flex relative h-11 w-11 lg:w-10 items-center justify-center transition-opacity duration-150 hover:opacity-70"
             >
               <Heart size={18} strokeWidth={1.5} />
               {wishlist.length > 0 && (
@@ -374,7 +383,8 @@ export function Header() {
               exit={{ opacity: 0 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: EASE }}
               onClick={() => setOpenPanel(null)}
-              className="fixed inset-0 top-16 z-[34] hidden bg-espresso/25 lg:block"
+              style={{ backgroundColor: "rgba(31, 24, 20, 0.25)" }}
+              className="fixed inset-0 top-16 z-[34] hidden lg:block"
             />
             <motion.div
               id="desktop-nav-panel"
@@ -442,7 +452,7 @@ export function Header() {
                       />
                     </div>
                     <div className="col-span-8 space-y-2">
-                      <p className="text-[11px] font-medium tracking-[0.1em] text-ink-muted uppercase tabular-nums">
+                      <p className="text-xs font-medium text-ink-muted">
                         {activePanelData.feature.code}
                       </p>
                       <p className="font-serif text-2xl font-normal text-espresso group-hover:text-coffee transition-colors duration-150">
@@ -452,7 +462,7 @@ export function Header() {
                         {activePanelData.feature.subtitle}
                       </p>
                       <span className="inline-flex items-center gap-1.5 pt-2 text-xs font-medium text-espresso">
-                        <span>Explore collection</span>
+                        <span>Shop now</span>
                         <ArrowRight size={16} strokeWidth={1.5} />
                       </span>
                     </div>

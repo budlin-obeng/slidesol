@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
@@ -5,10 +6,11 @@ import { cookies } from "next/headers";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { connectDB } from "@/lib/db";
 import User, { IUser } from "@/models/User";
+import { logError } from "@/lib/logger";
 
 export const SESSION_COOKIE_NAME = "slidesol_session";
 
-// Valid 60-char bcrypt hash used to normalize timing when an email is not found on login
+// Valid 60-char bcrypt hash used to normalize timing when verifying legacy hashes
 const DUMMY_PASSWORD_HASH =
   "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
@@ -20,6 +22,49 @@ export interface SessionPayload {
   role: "customer" | "admin";
   tokenVersion: number;
   provider?: "clerk" | "local";
+}
+
+export function isStrictProductionMode(): boolean {
+  return (
+    process.env.STRICT_PRODUCTION_KEYS === "true" ||
+    process.env.VERCEL_ENV === "production"
+  );
+}
+
+/**
+ * Enforces live Clerk & Paystack keys ONLY when STRICT_PRODUCTION_KEYS==="true"
+ * or VERCEL_ENV==="production". Local `npm run start` with test keys passes cleanly.
+ */
+export function assertProductionKeysValid(): void {
+  if (!isStrictProductionMode()) {
+    return;
+  }
+
+  const violations: string[] = [];
+
+  const clerkPk = (process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || "").trim();
+  const clerkSk = (process.env.CLERK_SECRET_KEY || "").trim();
+  const paystackSk = (process.env.PAYSTACK_SECRET_KEY || "").trim();
+  const paystackPk = (process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY || "").trim();
+
+  if (!clerkPk.startsWith("pk_live_")) {
+    violations.push("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY must use a pk_live_* key");
+  }
+  if (!clerkSk.startsWith("sk_live_")) {
+    violations.push("CLERK_SECRET_KEY must use an sk_live_* key");
+  }
+  if (!paystackSk.startsWith("sk_live_")) {
+    violations.push("PAYSTACK_SECRET_KEY must use an sk_live_* key");
+  }
+  if (paystackPk && !paystackPk.startsWith("pk_live_")) {
+    violations.push("NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY must use a pk_live_* key");
+  }
+
+  if (violations.length > 0) {
+    throw new Error(
+      `Strict production key check failed: ${violations.join("; ")}.`
+    );
+  }
 }
 
 export function isClerkConfiguredServer(): boolean {
@@ -143,6 +188,8 @@ export async function clearSessionCookie(): Promise<void> {
 }
 
 async function getClerkSyncedSession(): Promise<SessionPayload | null> {
+  assertProductionKeysValid();
+
   if (!isClerkConfiguredServer()) {
     return null;
   }
@@ -195,17 +242,8 @@ async function getClerkSyncedSession(): Promise<SessionPayload | null> {
       dbUser = await User.findOne({ email: rawEmail });
     }
 
-    // Preserve admin role for existing local password-based MongoDB admins so
-    // linking to Clerk does not silently demote them when ADMIN_EMAILS isn't
-    // duplicated, while pure Clerk-managed admins (passwordHash === "") remain
-    // bidirectionally synced and demote cleanly when removed from Clerk/env.
-    const isLocalPasswordAdmin = Boolean(
-      dbUser && dbUser.passwordHash && dbUser.role === "admin"
-    );
     const shouldBeAdmin =
-      clerkRoleIsAdmin ||
-      (emailVerified && isAdminEmail(rawEmail)) ||
-      isLocalPasswordAdmin;
+      clerkRoleIsAdmin || (emailVerified && isAdminEmail(rawEmail));
     const resolvedRole: "customer" | "admin" = shouldBeAdmin
       ? "admin"
       : "customer";
@@ -282,105 +320,48 @@ async function getClerkSyncedSession(): Promise<SessionPayload | null> {
       provider: "clerk",
     };
   } catch (error) {
-    console.error("Clerk session sync error:", error);
+    logError("clerk_session_sync_error", {
+      error: error instanceof Error ? error.message : "unknown",
+    });
     return null;
   }
 }
 
-async function getVerifiedLocalSession(): Promise<SessionPayload | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) return null;
+export const getSession = cache(async (): Promise<SessionPayload | null> => {
+  return getClerkSyncedSession();
+});
 
-  const session = await verifySessionToken(token);
-  if (!session || !mongoose.Types.ObjectId.isValid(session.userId)) {
+export async function requireAdminSession(): Promise<SessionPayload | null> {
+  const session = await getSession();
+  if (!session || session.role !== "admin") {
+    return null;
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(session.userId)) {
     return null;
   }
 
   try {
     await connectDB();
     const user = await User.findById(session.userId)
-      .select("role tokenVersion email fullName")
+      .select("role tokenVersion email fullName clerkId")
       .lean();
-    if (!user) return null;
-    if ((user.tokenVersion ?? 0) !== session.tokenVersion) {
+    if (!user || user.role !== "admin") {
       return null;
     }
 
     return {
       userId: String(user._id),
+      ...(user.clerkId || session.clerkId
+        ? { clerkId: user.clerkId || session.clerkId }
+        : {}),
       email: user.email,
       fullName: user.fullName,
-      role: user.role,
+      role: "admin",
       tokenVersion: user.tokenVersion ?? 0,
-      provider: "local",
+      provider: "clerk",
     };
   } catch {
     return null;
   }
-}
-
-export async function getSession(): Promise<SessionPayload | null> {
-  if (isClerkConfiguredServer()) {
-    const clerkSession = await getClerkSyncedSession();
-    if (clerkSession) {
-      return clerkSession;
-    }
-  }
-
-  return getVerifiedLocalSession();
-}
-
-export async function requireAdminSession(): Promise<SessionPayload | null> {
-  const session = await getSession();
-
-  if (session && session.role === "admin") {
-    if (!mongoose.Types.ObjectId.isValid(session.userId)) return null;
-
-    try {
-      await connectDB();
-      const user = await User.findById(session.userId)
-        .select("role tokenVersion email fullName clerkId")
-        .lean();
-      if (!user || user.role !== "admin") return null;
-
-      if (session.provider === "clerk") {
-        return {
-          userId: String(user._id),
-          ...(user.clerkId || session.clerkId
-            ? { clerkId: user.clerkId || session.clerkId }
-            : {}),
-          email: user.email,
-          fullName: user.fullName,
-          role: "admin",
-          tokenVersion: user.tokenVersion ?? 0,
-          provider: "clerk",
-        };
-      }
-
-      if ((user.tokenVersion ?? 0) !== session.tokenVersion) return null;
-
-      return {
-        userId: String(user._id),
-        email: user.email,
-        fullName: user.fullName,
-        role: "admin",
-        tokenVersion: user.tokenVersion ?? 0,
-        provider: "local",
-      };
-    } catch {
-      return null;
-    }
-  }
-
-  // Fallback: if a Clerk customer session is active, allow a valid, non-revoked
-  // local admin cookie so legacy admin login continues to work alongside Clerk.
-  if (session?.provider === "clerk") {
-    const localSession = await getVerifiedLocalSession();
-    if (localSession && localSession.role === "admin") {
-      return localSession;
-    }
-  }
-
-  return null;
 }

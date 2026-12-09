@@ -1,10 +1,10 @@
 import type { MetadataRoute } from "next";
 import { SITE_CONFIG } from "@/lib/site-config";
 import { getAllProductsSafe } from "@/lib/catalog-service";
-import { COLLECTION_METADATA } from "@/lib/seed-data";
+import { COLLECTION_METADATA } from "@/lib/collections";
 import { LEGAL_SLUGS } from "@/lib/legal-content";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = SITE_CONFIG.url;

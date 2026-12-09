@@ -64,7 +64,7 @@ function ResetPasswordContent() {
 
   if (!token) {
     return (
-      <div className="mx-auto max-w-md px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24">
+      <div className="mx-auto max-w-md px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24">
         <div
           role="alert"
           className="border border-hairline bg-studio p-6 sm:p-8"
@@ -78,8 +78,8 @@ function ResetPasswordContent() {
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-ink-secondary">
             {clerkConfigured
-              ? "Password recovery is managed directly from the sign-in screen. Continue to sign in to request a fresh verification code."
-              : "This password reset link is missing a valid token or has expired. Request a new 30-minute reset link from My SLIDESOL."}
+              ? "Reset your password directly from the sign-in page."
+              : "This link is invalid or expired. Request a new 30-minute link from My SLIDESOL."}
           </p>
           <div className="mt-6 flex flex-col gap-3 border-t border-hairline pt-6 sm:flex-row">
             <Link
@@ -101,15 +101,14 @@ function ResetPasswordContent() {
   }
 
   return (
-    <div className="mx-auto max-w-md px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24">
+    <div className="mx-auto max-w-md px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24">
       <div className="border border-hairline bg-studio p-6 sm:p-8">
         <p className="text-xs font-medium text-ink-muted">My SLIDESOL</p>
         <h1 className="mt-2 font-serif text-2xl font-light text-espresso sm:text-3xl">
           Set a new password
         </h1>
         <p className="mt-2 text-xs leading-relaxed text-ink-secondary tabular-nums">
-          Choose a new password between 8 and 72 characters. Signing in with
-          your new password invalidates prior sessions.
+          Use 8 to 72 characters. Old sessions will be signed out.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
@@ -129,7 +128,7 @@ function ResetPasswordContent() {
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="h-11 w-full border border-hairline bg-alabaster px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+              className="h-11 w-full border border-hairline bg-alabaster px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
             />
           </div>
 
@@ -149,7 +148,7 @@ function ResetPasswordContent() {
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              className="h-11 w-full border border-hairline bg-alabaster px-3.5 text-sm text-espresso focus:border-espresso focus:outline-none"
+              className="h-11 w-full border border-hairline bg-alabaster px-3.5 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
             />
           </div>
 
@@ -173,12 +172,12 @@ function ResetPasswordContent() {
           </button>
         </form>
 
-        <div className="mt-6 border-t border-hairline pt-4 text-xs">
+        <div className="mt-6 border-t border-hairline pt-3 text-xs">
           <Link
             href={clerkConfigured ? "/sign-in" : "/account"}
-            className="text-coffee underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
+            className="inline-flex min-h-11 items-center text-coffee underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
           >
-            Return to My SLIDESOL sign in
+            Back to sign in
           </Link>
         </div>
       </div>
@@ -190,7 +189,7 @@ export default function ResetPasswordPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-md px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24 text-sm text-ink-secondary">
+        <div className="mx-auto max-w-md px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24 text-sm text-ink-secondary">
           Loading password reset...
         </div>
       }

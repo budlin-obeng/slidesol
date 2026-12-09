@@ -166,7 +166,7 @@ export default function CustomerOrderDetailPage() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-[1160px] px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24 lg:px-10">
+      <div className="mx-auto max-w-[1160px] px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24 lg:px-10">
         <p className="text-sm text-ink-secondary">Loading order details...</p>
       </div>
     );
@@ -178,23 +178,21 @@ export default function CustomerOrderDetailPage() {
       : "/account";
 
     return (
-      <div className="mx-auto max-w-xl px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24">
+      <div className="mx-auto max-w-xl px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24">
         <div className="border border-hairline bg-studio p-6 sm:p-10">
           <div className="flex items-center gap-2 text-coffee">
             <Lock size={16} strokeWidth={1.5} />
-            <span className="text-xs font-medium">
-              Account verification required
-            </span>
+            <span className="text-xs font-medium">Sign in required</span>
           </div>
           <h1 className="mt-3 font-serif text-2xl sm:text-3xl font-light text-espresso">
-            Sign in to view your order details
+            Sign in to view this order
           </h1>
-          <p className="mt-3 text-sm leading-relaxed text-ink-secondary">
-            Full receipts and delivery addresses for{" "}
+          <p className="mt-3 text-sm leading-relaxed text-ink-secondary break-words">
+            Sign in to see the full receipt and delivery address for{" "}
             <span className="font-medium uppercase text-espresso tabular-nums break-all">
               {rawOrderNumber}
-            </span>{" "}
-            are available to the signed-in account holder.
+            </span>
+            .
           </p>
           <div className="mt-6 flex flex-col gap-3 border-t border-hairline pt-6 sm:flex-row sm:flex-wrap">
             <Link
@@ -224,7 +222,7 @@ export default function CustomerOrderDetailPage() {
   if (statusCode === 403 || statusCode === 404 || !order) {
     const isForbidden = statusCode === 403;
     return (
-      <div className="mx-auto max-w-xl px-4 pt-28 pb-20 sm:px-6 sm:pt-32 sm:pb-24">
+      <div className="mx-auto max-w-xl px-6 pt-28 pb-20 sm:px-8 sm:pt-32 sm:pb-24">
         <div
           role="alert"
           className="border border-hairline bg-studio p-6 sm:p-10"
@@ -331,7 +329,7 @@ export default function CustomerOrderDetailPage() {
         );
 
   return (
-    <div className="mx-auto max-w-[1160px] px-4 pt-24 pb-20 sm:px-6 sm:pt-28 sm:pb-24 lg:px-10 print:max-w-none print:px-0 print:pt-0 print:pb-0">
+    <div className="mx-auto max-w-[1160px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10 print:max-w-none print:px-0 print:pt-0 print:pb-0">
       {/* Print-only SLIDESOL Receipt Header */}
       <div className="hidden print:flex items-end justify-between border-b border-espresso pb-4 mb-6">
         <div>
@@ -417,20 +415,18 @@ export default function CustomerOrderDetailPage() {
           />
           <div className="space-y-1.5">
             <p className="text-sm font-medium text-red-900">
-              Payment received — inventory &amp; priority refund review required
+              Payment received — stock review needed
             </p>
             <p className="leading-relaxed text-red-800">
-              One or more sizes in this order sold out while your Paystack
-              payment was completing. Our Client Services team has been alerted
-              and will contact you promptly to process a priority refund or
-              arrange an alternative size or colorway.
+              A size in this order sold out during checkout. Our team has been
+              alerted and will reach out to refund you or arrange another size.
             </p>
-            <p className="pt-0.5 print:hidden">
+            <p className="print:hidden">
               <a
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-medium text-red-900 underline underline-offset-4 hover:text-red-700"
+                className="inline-flex min-h-11 items-center font-medium text-red-900 underline underline-offset-4 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
               >
                 Message Client Services on WhatsApp
               </a>
@@ -456,8 +452,8 @@ export default function CustomerOrderDetailPage() {
             </p>
             <p className="mt-0.5 text-ink-secondary">
               {order.payment.status === "Failed"
-                ? "Payment for this order was not completed. Contact Client Services on WhatsApp if you require assistance."
-                : "Awaiting Paystack confirmation. Packing and dispatch begin automatically once settlement is verified."}
+                ? "Payment did not go through. Message us on WhatsApp if you need help."
+                : "Waiting for Paystack confirmation. We will pack your order once payment clears."}
             </p>
           </div>
         </div>
@@ -630,8 +626,8 @@ export default function CustomerOrderDetailPage() {
                   Fulfillment timeline
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-muted">
-                  Live milestone updates from confirmation through{" "}
-                  {isPickup ? "collection" : "delivery"}
+                  Live updates from confirmation to{" "}
+                  {isPickup ? "pickup" : "delivery"}
                 </p>
               </div>
               <span className="text-xs font-medium text-coffee tabular-nums">
@@ -827,21 +823,21 @@ export default function CustomerOrderDetailPage() {
           <section className="border border-hairline bg-beige/40 p-5 text-xs text-ink-secondary print:hidden">
             <p className="font-medium text-espresso">Client Services</p>
             <p className="mt-1.5 leading-relaxed">
-              Need a size exchange, courier coordination, or gift packaging
-              note? Reach our Accra concierge directly with your order number.
+              Need a size exchange or delivery help? Message our team with your
+              order number.
             </p>
-            <div className="mt-4 flex flex-wrap gap-3">
+            <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
               <a
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-medium text-espresso underline underline-offset-4 hover:text-coffee focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
+                className="inline-flex min-h-11 items-center font-medium text-espresso underline underline-offset-4 hover:text-coffee focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
               >
                 Message on WhatsApp
               </a>
               <Link
                 href={`/account?tab=returns&order=${encodeURIComponent(order.orderNumber)}`}
-                className="font-medium text-espresso underline underline-offset-4 hover:text-coffee focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
+                className="inline-flex min-h-11 items-center font-medium text-espresso underline underline-offset-4 hover:text-coffee focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
               >
                 Request return or exchange
               </Link>

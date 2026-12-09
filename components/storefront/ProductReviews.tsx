@@ -96,11 +96,11 @@ export function ProductReviews({
       setComment("");
       setRating(5);
       setShowForm(false);
-      setFeedback({ type: "ok", text: "Thank you — your review has been published." });
+      setFeedback({ type: "ok", text: "Thank you. Your review is live." });
     } catch {
       setFeedback({
         type: "error",
-        text: "Network error while publishing review. Please try again.",
+        text: "Could not post your review. Please try again.",
       });
     } finally {
       setSubmitting(false);
@@ -108,12 +108,11 @@ export function ProductReviews({
   }
 
   return (
-    <section className="mt-16 sm:mt-24 border-t border-hairline pt-12 sm:pt-14">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-hairline pb-5">
+    <section className="mt-16 sm:mt-24 border-t border-hairline pt-12 sm:pt-16">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-hairline pb-6">
         <div>
-          <p className="text-xs font-medium text-ink-muted">Client impressions</p>
-          <h2 className="mt-1 font-serif text-2xl sm:text-3xl font-normal text-espresso">
-            Reviews &amp; ratings
+          <h2 className="font-serif text-2xl sm:text-3xl font-light text-espresso">
+            Reviews
           </h2>
           {reviews.length > 0 && (
             <div className="mt-2 flex items-center gap-2 text-xs text-ink-secondary tabular-nums">
@@ -216,13 +215,13 @@ export function ProductReviews({
                 maxLength={80}
                 value={authorName}
                 onChange={(e) => setAuthorName(e.target.value)}
-                placeholder="Abena Mensah"
-                className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                placeholder="Your name"
+                className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
               />
             </div>
             <div>
               <label htmlFor="review-location" className="block text-xs text-ink-muted mb-1">
-                City / Country
+                City
               </label>
               <input
                 id="review-location"
@@ -231,14 +230,14 @@ export function ProductReviews({
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 placeholder="Accra, Ghana"
-                className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+                className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
               />
             </div>
           </div>
 
           <div>
             <label htmlFor="review-title" className="block text-xs text-ink-muted mb-1">
-              Headline (optional)
+              Title (optional)
             </label>
             <input
               id="review-title"
@@ -246,8 +245,8 @@ export function ProductReviews({
               maxLength={120}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="True to EU size, supple leather"
-              className="h-11 w-full border border-hairline bg-alabaster px-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+              placeholder="Great fit"
+              className="h-11 w-full border border-hairline bg-alabaster px-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
             />
           </div>
 
@@ -263,8 +262,8 @@ export function ProductReviews({
               rows={3}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder="Share fit, leather feel, and delivery impressions..."
-              className="w-full border border-hairline bg-alabaster p-3 text-sm text-espresso focus:border-espresso focus:outline-none"
+              placeholder="How do they fit and feel?"
+              className="w-full border border-hairline bg-alabaster p-3 text-base sm:text-sm text-espresso focus:border-espresso focus:outline-none"
             />
           </div>
 
@@ -302,9 +301,7 @@ export function ProductReviews({
           ))}
         </div>
       ) : reviews.length === 0 ? (
-        <p className="mt-6 text-sm text-ink-secondary">
-          No reviews yet for {productName}. Share your impressions on fit and finish.
-        </p>
+        <p className="mt-8 text-sm text-ink-secondary">No reviews yet.</p>
       ) : (
         <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
           {reviews.map((rev) => (

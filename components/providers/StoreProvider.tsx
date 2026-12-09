@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useState,
   useCallback,
+  useMemo,
   useRef,
 } from "react";
 import { formatGHS, type CurrencyCode } from "@/lib/currency";
@@ -69,6 +70,10 @@ interface StoreContextValue {
   activeDrawer: "none" | "nav" | "search" | "bag";
   openDrawer: (drawer: "nav" | "search" | "bag") => void;
   closeDrawer: () => void;
+
+  quickAddProduct: SerializedProduct | null;
+  openQuickAdd: (product: SerializedProduct) => void;
+  closeQuickAdd: () => void;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -251,6 +256,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [recentlyViewed, setRecentlyViewed] = useState<RecentlyViewedItem[]>([]);
   const [footProfile, setFootProfile] = useState<FootMeasurementResult | null>(null);
   const [activeDrawer, setActiveDrawer] = useState<"none" | "nav" | "search" | "bag">("none");
+  const [quickAddProduct, setQuickAddProduct] = useState<SerializedProduct | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [isSignedIn, setIsSignedIn] = useState(false);
 
@@ -707,46 +713,90 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const openDrawer = useCallback((drawer: "nav" | "search" | "bag") => {
+    setQuickAddProduct(null);
     setActiveDrawer(drawer);
   }, []);
 
   const closeDrawer = useCallback(() => setActiveDrawer("none"), []);
 
-  const bagCount = bag.reduce((sum, item) => sum + item.quantity, 0);
-  const bagSubtotalGHS = bag.reduce(
-    (sum, item) => sum + item.unitPriceGHS * item.quantity,
-    0
+  const openQuickAdd = useCallback((product: SerializedProduct) => {
+    setActiveDrawer("none");
+    setQuickAddProduct(product);
+  }, []);
+
+  const closeQuickAdd = useCallback(() => setQuickAddProduct(null), []);
+
+  const bagCount = useMemo(
+    () => bag.reduce((sum, item) => sum + item.quantity, 0),
+    [bag]
+  );
+  const bagSubtotalGHS = useMemo(
+    () => bag.reduce((sum, item) => sum + item.unitPriceGHS * item.quantity, 0),
+    [bag]
+  );
+
+  const contextValue = useMemo<StoreContextValue>(
+    () => ({
+      bag,
+      bagCount,
+      bagSubtotalGHS,
+      addToBag,
+      updateBagQuantity,
+      removeFromBag,
+      clearBag,
+      reconcileBag,
+      bagItemKey,
+      isSignedIn,
+      wishlist,
+      toggleWishlist,
+      isWishlisted,
+      refreshAuthAndSyncWishlist,
+      currency,
+      setCurrency,
+      recentlyViewed,
+      recordRecentlyViewed,
+      footProfile,
+      saveFootProfile,
+      clearFootProfile,
+      activeDrawer,
+      openDrawer,
+      closeDrawer,
+      quickAddProduct,
+      openQuickAdd,
+      closeQuickAdd,
+    }),
+    [
+      bag,
+      bagCount,
+      bagSubtotalGHS,
+      addToBag,
+      updateBagQuantity,
+      removeFromBag,
+      clearBag,
+      reconcileBag,
+      isSignedIn,
+      wishlist,
+      toggleWishlist,
+      isWishlisted,
+      refreshAuthAndSyncWishlist,
+      currency,
+      setCurrency,
+      recentlyViewed,
+      recordRecentlyViewed,
+      footProfile,
+      saveFootProfile,
+      clearFootProfile,
+      activeDrawer,
+      openDrawer,
+      closeDrawer,
+      quickAddProduct,
+      openQuickAdd,
+      closeQuickAdd,
+    ]
   );
 
   return (
-    <StoreContext.Provider
-      value={{
-        bag,
-        bagCount,
-        bagSubtotalGHS,
-        addToBag,
-        updateBagQuantity,
-        removeFromBag,
-        clearBag,
-        reconcileBag,
-        bagItemKey,
-        isSignedIn,
-        wishlist,
-        toggleWishlist,
-        isWishlisted,
-        refreshAuthAndSyncWishlist,
-        currency,
-        setCurrency,
-        recentlyViewed,
-        recordRecentlyViewed,
-        footProfile,
-        saveFootProfile,
-        clearFootProfile,
-        activeDrawer,
-        openDrawer,
-        closeDrawer,
-      }}
-    >
+    <StoreContext.Provider value={contextValue}>
       {children}
     </StoreContext.Provider>
   );

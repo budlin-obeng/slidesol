@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV !== "production";
+const isStrictProd =
+  process.env.STRICT_PRODUCTION_KEYS === "true" ||
+  process.env.VERCEL_ENV === "production";
+const allowClerkDevDomain = !isStrictProd;
 
 function normalizeHost(raw: string): string | null {
   const cleaned = raw
@@ -70,7 +74,7 @@ const contentSecurityPolicy = [
     "'unsafe-inline'",
     isDev && "'unsafe-eval'",
     clerkOrigin,
-    "https://*.clerk.accounts.dev",
+    allowClerkDevDomain && "https://*.clerk.accounts.dev",
     "https://*.clerk.com",
     "https://challenges.cloudflare.com",
     "https://js.paystack.co",
@@ -87,7 +91,7 @@ const contentSecurityPolicy = [
     "https://res.cloudinary.com",
     "https://img.clerk.com",
     "https://*.clerk.com",
-    "https://*.clerk.accounts.dev",
+    allowClerkDevDomain && "https://*.clerk.accounts.dev",
     "https://www.google-analytics.com",
     "https://*.google-analytics.com",
     "https://*.analytics.google.com",
@@ -99,7 +103,7 @@ const contentSecurityPolicy = [
     "connect-src",
     "'self'",
     clerkOrigin,
-    "https://*.clerk.accounts.dev",
+    allowClerkDevDomain && "https://*.clerk.accounts.dev",
     "https://*.clerk.com",
     "https://clerk-telemetry.com",
     "https://*.clerk-telemetry.com",
@@ -118,7 +122,7 @@ const contentSecurityPolicy = [
     "frame-src",
     "'self'",
     clerkOrigin,
-    "https://*.clerk.accounts.dev",
+    allowClerkDevDomain && "https://*.clerk.accounts.dev",
     "https://*.clerk.com",
     "https://challenges.cloudflare.com",
     "https://checkout.paystack.com",
@@ -131,12 +135,13 @@ const contentSecurityPolicy = [
     "'self'",
     clerkOrigin,
     "https://checkout.paystack.com",
-    "https://*.clerk.accounts.dev",
+    allowClerkDevDomain && "https://*.clerk.accounts.dev",
     "https://*.clerk.com"
   ),
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'none'",
+  "report-uri /api/security/csp-report",
 ].join("; ");
 
 const securityHeaders = [
@@ -158,13 +163,13 @@ const securityHeaders = [
   },
   {
     key: "Permissions-Policy",
-    value: "camera=(self)",
+    value: "camera=(self), microphone=(), geolocation=(), payment=(), usb=()",
   },
   ...(process.env.NODE_ENV === "production"
     ? [
         {
           key: "Strict-Transport-Security",
-          value: "max-age=63072000; includeSubDomains",
+          value: "max-age=63072000; includeSubDomains; preload",
         },
       ]
     : []),
@@ -173,6 +178,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   images: {
+    formats: ["image/avif", "image/webp"],
     dangerouslyAllowSVG: false,
     contentDispositionType: "attachment",
     contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",

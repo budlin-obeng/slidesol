@@ -1,12 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { connectDB } from "@/lib/db";
-import Order from "@/models/Order";
+import Order, { ITrackingEntry } from "@/models/Order";
 import { finalizePaidOrder } from "@/lib/inventory";
+import { isPlaceholderValue } from "@/lib/notifications";
+
+function toPlainTrackingEntry(entry: ITrackingEntry): ITrackingEntry {
+  const maybeSubdoc = entry as ITrackingEntry & {
+    toObject?: () => ITrackingEntry;
+  };
+  return typeof maybeSubdoc.toObject === "function"
+    ? maybeSubdoc.toObject()
+    : {
+        stage: entry.stage,
+        note: entry.note,
+        timestamp: entry.timestamp,
+        completed: entry.completed,
+      };
+}
 
 export async function POST(request: NextRequest) {
-  const secretKey = process.env.PAYSTACK_SECRET_KEY;
-  if (!secretKey || secretKey.includes("replace_with")) {
+  const secretKey = (process.env.PAYSTACK_SECRET_KEY || "").trim();
+  if (!secretKey || isPlaceholderValue(secretKey)) {
     return NextResponse.json(
       { error: "Paystack webhook is not configured." },
       { status: 503 }
@@ -34,8 +49,29 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let event: {
+    event?: string;
+    data?: {
+      reference?: unknown;
+      status?: unknown;
+      currency?: unknown;
+      amount?: unknown;
+      channel?: unknown;
+      domain?: unknown;
+      metadata?: { orderNumber?: unknown };
+      transaction?: { reference?: unknown };
+    };
+  };
   try {
-    const event = JSON.parse(rawBody);
+    event = JSON.parse(rawBody);
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid JSON payload." },
+      { status: 400 }
+    );
+  }
+
+  try {
     await connectDB();
 
     if (event.event === "charge.success" && event.data?.reference) {
@@ -52,15 +88,34 @@ export async function POST(request: NextRequest) {
       const txCurrency = String(event.data.currency || "").toUpperCase();
       const txAmount = Number(event.data.amount);
       const expectedAmountPesewas = Math.round(order.pricing.totalGHS * 100);
+      const txDomain =
+        event.data.domain !== undefined && event.data.domain !== null
+          ? String(event.data.domain).trim().toLowerCase()
+          : "";
+      const metaOrderNumber =
+        event.data.metadata?.orderNumber !== undefined &&
+        event.data.metadata?.orderNumber !== null
+          ? String(event.data.metadata.orderNumber).trim().toUpperCase()
+          : "";
+
+      const domainMismatch =
+        process.env.NODE_ENV === "production" &&
+        Boolean(txDomain) &&
+        txDomain !== "live";
+      const metadataMismatch =
+        Boolean(metaOrderNumber) &&
+        metaOrderNumber !== order.orderNumber.toUpperCase();
 
       if (
         txStatus !== "success" ||
         txCurrency !== "GHS" ||
         !Number.isFinite(txAmount) ||
-        txAmount !== expectedAmountPesewas
+        txAmount !== expectedAmountPesewas ||
+        domainMismatch ||
+        metadataMismatch
       ) {
         console.error(
-          `[Paystack Webhook Mismatch] order=${order.orderNumber} status=${txStatus} currency=${txCurrency} amount=${txAmount} expected=${expectedAmountPesewas}`
+          `[Paystack Webhook Mismatch] order=${order.orderNumber} status=${txStatus} currency=${txCurrency} amount=${txAmount} expected=${expectedAmountPesewas} domain=${txDomain || "n/a"} metaOrder=${metaOrderNumber || "n/a"}`
         );
         return NextResponse.json(
           { error: "Transaction verification mismatch." },
@@ -73,9 +128,66 @@ export async function POST(request: NextRequest) {
         channel: String(event.data.channel || "paystack"),
       });
     } else if (
-      (event.event === "charge.failed" || event.event === "charge.reversed") &&
-      event.data?.reference
+      event.event === "charge.reversed" ||
+      event.event === "charge.dispute.create"
     ) {
+      const rawRef =
+        event.data?.reference ?? event.data?.transaction?.reference ?? "";
+      const reference = String(rawRef).trim();
+
+      if (reference) {
+        const order = await Order.findOne({
+          "payment.paystackReference": reference,
+        });
+
+        if (order) {
+          if (order.payment.status === "Paid") {
+            const targetPaymentStatus =
+              event.event === "charge.dispute.create" ? "Disputed" : "Reversed";
+            const holdNote = "Payment reversed/disputed — hold shipment";
+            const now = new Date();
+
+            order.payment.status = targetPaymentStatus;
+
+            let updatedException = false;
+            order.trackingTimeline = order.trackingTimeline.map((entry) => {
+              const plain = toPlainTrackingEntry(entry);
+              if (plain.stage === "Delivery Exception") {
+                updatedException = true;
+                return {
+                  ...plain,
+                  completed: true,
+                  timestamp: now,
+                  note: holdNote,
+                };
+              }
+              return plain;
+            });
+
+            if (!updatedException) {
+              order.trackingTimeline.push({
+                stage: "Delivery Exception",
+                note: holdNote,
+                timestamp: now,
+                completed: true,
+              });
+            }
+
+            await order.save();
+
+            console.error(
+              `[SLIDESOL PAYMENT REVERSAL ALERT] event=${event.event} order=${order.orderNumber} reference=${reference} status=${targetPaymentStatus} totalGHS=${order.pricing.totalGHS}`
+            );
+          } else if (
+            event.event === "charge.reversed" &&
+            order.payment.status === "Pending"
+          ) {
+            order.payment.status = "Failed";
+            await order.save();
+          }
+        }
+      }
+    } else if (event.event === "charge.failed" && event.data?.reference) {
       await Order.updateOne(
         {
           "payment.paystackReference": String(event.data.reference).trim(),
@@ -90,7 +202,7 @@ export async function POST(request: NextRequest) {
     console.error("Paystack webhook processing error:", error);
     return NextResponse.json(
       { error: "Webhook processing failed." },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }

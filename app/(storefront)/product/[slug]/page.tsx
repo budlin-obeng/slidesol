@@ -2,7 +2,10 @@ import React from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProductDetailClient } from "@/components/storefront/ProductDetailClient";
-import { getAllProductsSafe, getProductBySlugSafe } from "@/lib/catalog-service";
+import {
+  getProductBySlugSafe,
+  getRelatedProductsSafe,
+} from "@/lib/catalog-service";
 import { SITE_CONFIG } from "@/lib/site-config";
 import { safeJsonLd } from "@/lib/safe-jsonld";
 
@@ -14,7 +17,7 @@ function toAbsoluteUrl(src: string): string {
   }
 }
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export async function generateMetadata({
   params,
@@ -60,15 +63,14 @@ export default async function ProductPage({
 }) {
   const { slug } = await params;
   const normalizedSlug = slug.trim();
-  const [product, allProducts] = await Promise.all([
-    getProductBySlugSafe(normalizedSlug),
-    getAllProductsSafe(),
-  ]);
+  const product = await getProductBySlugSafe(normalizedSlug);
   if (!product) notFound();
 
-  const related = allProducts.products
-    .filter((p) => p.slug !== product.slug)
-    .slice(0, 4);
+  const related = await getRelatedProductsSafe(
+    product.slug,
+    product.category,
+    4
+  );
 
   const totalStock = product.variants.reduce(
     (sum, v) => sum + v.sizes.reduce((s, sz) => s + sz.stock, 0),
@@ -107,7 +109,7 @@ export default async function ProductPage({
       {
         "@type": "ListItem",
         position: 2,
-        name: "Collections",
+        name: "Shop",
         item: `${SITE_CONFIG.url}/collections/all`,
       },
       {
