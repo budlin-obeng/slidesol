@@ -24,16 +24,15 @@ export interface SessionPayload {
   provider?: "clerk" | "local";
 }
 
+// Opt-in: set STRICT_PRODUCTION_KEYS="true" in Vercel once live keys are in place.
+// (Not tied to VERCEL_ENV so demo deployments with test keys can build and run.)
 export function isStrictProductionMode(): boolean {
-  return (
-    process.env.STRICT_PRODUCTION_KEYS === "true" ||
-    process.env.VERCEL_ENV === "production"
-  );
+  return process.env.STRICT_PRODUCTION_KEYS === "true";
 }
 
 /**
- * Enforces live Clerk & Paystack keys ONLY when STRICT_PRODUCTION_KEYS==="true"
- * or VERCEL_ENV==="production". Local `npm run start` with test keys passes cleanly.
+ * Enforces live Clerk & Paystack keys ONLY when STRICT_PRODUCTION_KEYS==="true".
+ * Test keys pass cleanly otherwise (local dev and demo deployments).
  */
 export function assertProductionKeysValid(): void {
   if (!isStrictProductionMode()) {

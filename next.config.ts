@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV !== "production";
-const isStrictProd =
-  process.env.STRICT_PRODUCTION_KEYS === "true" ||
-  process.env.VERCEL_ENV === "production";
+// Must match isStrictProductionMode() in lib/auth.ts (opt-in only).
+const isStrictProd = process.env.STRICT_PRODUCTION_KEYS === "true";
 const allowClerkDevDomain = !isStrictProd;
 
 function normalizeHost(raw: string): string | null {
