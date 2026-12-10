@@ -819,6 +819,72 @@ export default function CustomerOrderDetailPage() {
             </div>
           </section>
 
+          {/* Printable Leather & Suede Care Card */}
+          <section className="border border-hairline bg-white p-6 print:break-inside-avoid">
+            <div className="border-b border-hairline pb-3.5">
+              <p className="text-[11px] font-medium tracking-[0.08em] text-ink-muted">
+                SLIDESOL care
+              </p>
+              <h2 className="mt-1 font-serif text-xl font-normal text-espresso">
+                Leather &amp; suede care card
+              </h2>
+              <p className="mt-1 text-xs text-ink-muted">
+                Prepared for Accra humidity and dry Harmattan dust
+              </p>
+            </div>
+
+            <ol className="mt-4 space-y-3 text-xs leading-relaxed text-ink-secondary">
+              <li className="flex gap-3">
+                <span className="shrink-0 font-medium text-coffee tabular-nums">
+                  01
+                </span>
+                <div>
+                  <p className="font-medium text-espresso">Brush suede gently</p>
+                  <p className="mt-0.5">
+                    Use a dry suede or soft crepe brush in one direction to lift
+                    Harmattan dust and restore the nap.
+                  </p>
+                </div>
+              </li>
+              <li className="flex gap-3">
+                <span className="shrink-0 font-medium text-coffee tabular-nums">
+                  02
+                </span>
+                <div>
+                  <p className="font-medium text-espresso">Wipe with a damp cloth</p>
+                  <p className="mt-0.5">
+                    Clean smooth leather uppers and footbeds with a soft, slightly
+                    damp cloth after humid days, then let air-dry indoors.
+                  </p>
+                </div>
+              </li>
+              <li className="flex gap-3">
+                <span className="shrink-0 font-medium text-coffee tabular-nums">
+                  03
+                </span>
+                <div>
+                  <p className="font-medium text-espresso">Keep out of noon sun</p>
+                  <p className="mt-0.5">
+                    Avoid direct midday sunlight, rain, or damp balconies so the
+                    leather stays supple and the sole holds its shape.
+                  </p>
+                </div>
+              </li>
+              <li className="flex gap-3">
+                <span className="shrink-0 font-medium text-coffee tabular-nums">
+                  04
+                </span>
+                <div>
+                  <p className="font-medium text-espresso">Store in the cotton dust bag</p>
+                  <p className="mt-0.5">
+                    Rest your slippers inside the SLIDESOL cotton dust bag on a
+                    cool, ventilated shelf between wears.
+                  </p>
+                </div>
+              </li>
+            </ol>
+          </section>
+
           {/* Client Services Card */}
           <section className="border border-hairline bg-beige/40 p-5 text-xs text-ink-secondary print:hidden">
             <p className="font-medium text-espresso">Client Services</p>

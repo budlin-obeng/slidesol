@@ -4,6 +4,12 @@ import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import DiscountCode from "@/models/DiscountCode";
 import { requireAdminSession } from "@/lib/auth";
+import { recordAdminAudit } from "@/lib/audit";
+import {
+  checkRateLimitAsync,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 function strictNumericInput(val: unknown): unknown {
   if (val === undefined) return undefined;
@@ -146,6 +152,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const ip = getClientIp(request);
+  const postLimit = await checkRateLimitAsync(`admin:discounts:${admin.userId}`, {
+    limit: 30,
+    windowMs: 15 * 60_000,
+  });
+  if (!postLimit.allowed) {
+    return rateLimitResponse(postLimit.retryAfterSeconds, "Too many discount changes. Please wait.");
+  }
+
   try {
     let body: unknown;
     try {
@@ -178,6 +193,15 @@ export async function POST(request: NextRequest) {
       usageLimit: parsed.data.usageLimit,
       isActive: parsed.data.isActive,
     });
+    await recordAdminAudit({
+      actorClerkId: admin.userId,
+      actorEmail: admin.email,
+      action: "discount.create",
+      resourceType: "DiscountCode",
+      resourceId: created.code,
+      summary: `${created.discountPercent}% off (limit ${created.usageLimit})`,
+      ip,
+    });
     return NextResponse.json({ discount: created }, { status: 201 });
   } catch (error) {
     console.error("Create discount error:", error);
@@ -195,6 +219,15 @@ export async function PATCH(request: NextRequest) {
       { error: "Admin access required." },
       { status: 401 }
     );
+  }
+
+  const ip = getClientIp(request);
+  const patchLimit = await checkRateLimitAsync(`admin:discounts:${admin.userId}`, {
+    limit: 30,
+    windowMs: 15 * 60_000,
+  });
+  if (!patchLimit.allowed) {
+    return rateLimitResponse(patchLimit.retryAfterSeconds, "Too many discount changes. Please wait.");
   }
 
   try {
@@ -249,6 +282,15 @@ export async function PATCH(request: NextRequest) {
         { status: 404 }
       );
     }
+    await recordAdminAudit({
+      actorClerkId: admin.userId,
+      actorEmail: admin.email,
+      action: "discount.update",
+      resourceType: "DiscountCode",
+      resourceId: updated.code,
+      summary: `Updated fields: ${Object.keys(updateSet).join(", ")}`,
+      ip,
+    });
     return NextResponse.json({ discount: updated });
   } catch (error) {
     console.error("Update discount error:", error);

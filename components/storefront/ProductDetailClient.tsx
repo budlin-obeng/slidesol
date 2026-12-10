@@ -3,16 +3,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Heart,
   MessageCircle,
   Ruler,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   X,
   Check,
   Camera,
   Bell,
   MapPin,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { useStore } from "@/components/providers/StoreProvider";
 import { formatMoney, formatGHS } from "@/lib/currency";
@@ -30,11 +35,14 @@ interface ProductDetailClientProps {
 }
 
 const FALLBACK_PRODUCT_IMAGE = "/images/products/sld-001-speaker.jpg";
+const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+type AngleKey = "speaker" | "side" | "top" | "onFoot";
 
 export function ProductDetailClient({
   product,
   relatedProducts,
 }: ProductDetailClientProps) {
+  const prefersReducedMotion = useReducedMotion();
   const {
     currency,
     addToBag,
@@ -46,11 +54,17 @@ export function ProductDetailClient({
     footProfile,
   } = useStore();
 
-  const [activeAngle, setActiveAngle] = useState<"speaker" | "side" | "top">("speaker");
+  const [activeAngle, setActiveAngle] = useState<AngleKey>("speaker");
   const [mobileSlideIndex, setMobileSlideIndex] = useState(0);
   const [showStickyBuyBar, setShowStickyBuyBar] = useState(false);
   const [selectedColorIndex, setSelectedColorIndex] = useState(0);
   const currentVariant = product.variants[selectedColorIndex] || product.variants[0];
+
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [zoomScale, setZoomScale] = useState(1);
+  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const [isDraggingPan, setIsDraggingPan] = useState(false);
 
   const firstAvailableSize =
     currentVariant?.sizes.find((s) => s.stock > 0)?.size ||
@@ -76,6 +90,98 @@ export function ProductDetailClient({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const addedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const primaryAddBtnRef = useRef<HTMLButtonElement | null>(null);
+  const mobileCarouselRef = useRef<HTMLDivElement | null>(null);
+  const lightboxStageRef = useRef<HTMLDivElement | null>(null);
+  const zoomScaleRef = useRef(1);
+  const panOffsetRef = useRef({ x: 0, y: 0 });
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const dragStartRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
+  const pinchStartRef = useRef<{ distance: number; scale: number } | null>(null);
+  const didMoveRef = useRef(false);
+  const didPinchRef = useRef(false);
+
+  useEffect(() => {
+    zoomScaleRef.current = zoomScale;
+  }, [zoomScale]);
+
+  useEffect(() => {
+    panOffsetRef.current = panOffset;
+  }, [panOffset]);
+
+  const angles = useMemo(() => {
+    const vImgs = currentVariant?.images;
+    const speakerSrc = vImgs?.speaker?.trim() || product.images.speaker;
+    const sideSrc = vImgs?.side?.trim() || product.images.side;
+    const topSrc = vImgs?.top?.trim() || product.images.top;
+    const onFootSrc =
+      vImgs?.onFoot?.trim() || product.images.onFoot?.trim() || "";
+
+    const list: { key: AngleKey; label: string; src: string }[] = [
+      { key: "speaker", label: "Front view", src: speakerSrc },
+      { key: "side", label: "Side view", src: sideSrc },
+      { key: "top", label: "Top view", src: topSrc },
+    ];
+    if (onFootSrc) {
+      list.push({ key: "onFoot", label: "On-foot view", src: onFootSrc });
+    }
+    return list;
+  }, [currentVariant, product.images]);
+
+  const resetLightboxZoom = useCallback(() => {
+    setZoomScale(1);
+    zoomScaleRef.current = 1;
+    setPanOffset({ x: 0, y: 0 });
+    panOffsetRef.current = { x: 0, y: 0 };
+    setIsDraggingPan(false);
+  }, []);
+
+  const closeLightbox = useCallback(() => {
+    setLightboxOpen(false);
+    resetLightboxZoom();
+  }, [resetLightboxZoom]);
+
+  const openLightboxAt = useCallback(
+    (index: number) => {
+      const safeIdx = Math.max(0, Math.min(angles.length - 1, index));
+      setLightboxIndex(safeIdx);
+      resetLightboxZoom();
+      setLightboxOpen(true);
+    },
+    [angles.length, resetLightboxZoom]
+  );
+
+  const stepLightbox = useCallback(
+    (delta: number) => {
+      setLightboxIndex((prev) => (prev + delta + angles.length) % angles.length);
+      resetLightboxZoom();
+    },
+    [angles.length, resetLightboxZoom]
+  );
+
+  const clampPanOffset = useCallback(
+    (x: number, y: number, scale: number) => {
+      if (scale <= 1) return { x: 0, y: 0 };
+      const stage = lightboxStageRef.current;
+      const maxX = stage ? (stage.clientWidth * (scale - 1)) / 2 : 300;
+      const maxY = stage ? (stage.clientHeight * (scale - 1)) / 2 : 300;
+      return {
+        x: Math.max(-maxX, Math.min(maxX, x)),
+        y: Math.max(-maxY, Math.min(maxY, y)),
+      };
+    },
+    []
+  );
+
+  const lightboxDialogRef = useDialogAccessibility<HTMLDivElement>(
+    lightboxOpen,
+    closeLightbox
+  );
 
   const resolveImageSrc = useCallback(
     (src: string | undefined) => {
@@ -107,19 +213,77 @@ export function ProductDetailClient({
   }, []);
 
   useEffect(() => {
-    if (!sizeGuideOpen) return;
+    if (!sizeGuideOpen && !lightboxOpen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [sizeGuideOpen]);
+  }, [sizeGuideOpen, lightboxOpen]);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        stepLightbox(-1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        stepLightbox(1);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [lightboxOpen, stepLightbox]);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const stageEl = lightboxStageRef.current;
+    if (!stageEl) return;
+
+    function handleWheel(e: WheelEvent) {
+      e.preventDefault();
+      const delta = -e.deltaY * 0.0025;
+      const nextScale = Math.max(1, Math.min(3, zoomScaleRef.current + delta));
+      zoomScaleRef.current = nextScale;
+      setZoomScale(nextScale);
+      if (nextScale <= 1.02) {
+        zoomScaleRef.current = 1;
+        setZoomScale(1);
+        panOffsetRef.current = { x: 0, y: 0 };
+        setPanOffset({ x: 0, y: 0 });
+      } else {
+        const clamped = clampPanOffset(
+          panOffsetRef.current.x,
+          panOffsetRef.current.y,
+          nextScale
+        );
+        panOffsetRef.current = clamped;
+        setPanOffset(clamped);
+      }
+    }
+
+    stageEl.addEventListener("wheel", handleWheel, { passive: false });
+    return () => stageEl.removeEventListener("wheel", handleWheel);
+  }, [lightboxOpen, clampPanOffset]);
 
   function handleSelectColorway(nextIdx: number) {
     setSelectedColorIndex(nextIdx);
     setColorwaySwitchNotice("");
     const nextVariant = product.variants[nextIdx];
     if (!nextVariant) return;
+
+    const nextHasOnFoot = Boolean(
+      nextVariant.images?.onFoot?.trim() || product.images.onFoot?.trim()
+    );
+    if (activeAngle === "onFoot" && !nextHasOnFoot) {
+      setActiveAngle("speaker");
+    }
+    setMobileSlideIndex(0);
+    if (mobileCarouselRef.current) {
+      mobileCarouselRef.current.scrollTo({ left: 0, behavior: "auto" });
+    }
+
     const stillValid = nextVariant.sizes.some(
       (s) => s.size === selectedSize && s.stock > 0
     );
@@ -188,7 +352,7 @@ export function ProductDetailClient({
       productCode: product.productCode,
       name: product.name,
       slug: product.slug,
-      image: product.images.speaker,
+      image: currentVariant.images?.speaker?.trim() || product.images.speaker,
       color: currentVariant.colorName,
       colorHex: currentVariant.colorHex,
       size: selectedSize,
@@ -239,15 +403,139 @@ export function ProductDetailClient({
     setRestockSubmitting(false);
   }
 
-  const angles: { key: "speaker" | "side" | "top"; label: string; src: string }[] = [
-    { key: "speaker", label: "Front view", src: product.images.speaker },
-    { key: "side", label: "Side view", src: product.images.side },
-    { key: "top", label: "Top view", src: product.images.top },
-  ];
-
-  const activeAngleObj =
-    angles.find((a) => a.key === activeAngle) || angles[0];
+  const activeAngleIndex = Math.max(
+    0,
+    angles.findIndex((a) => a.key === activeAngle)
+  );
+  const activeAngleObj = angles[activeAngleIndex] || angles[0];
   const activeImageSrc = activeAngleObj.src;
+  const lightboxAngleObj = angles[lightboxIndex] || angles[0];
+
+  function toggleLightboxZoom() {
+    if (zoomScaleRef.current > 1.05) {
+      resetLightboxZoom();
+    } else {
+      zoomScaleRef.current = 2;
+      setZoomScale(2);
+      panOffsetRef.current = { x: 0, y: 0 };
+      setPanOffset({ x: 0, y: 0 });
+    }
+  }
+
+  function handleLightboxPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      pinchStartRef.current = {
+        distance: Math.max(1, dist),
+        scale: zoomScaleRef.current,
+      };
+      dragStartRef.current = null;
+      didPinchRef.current = true;
+      setIsDraggingPan(false);
+      return;
+    }
+
+    if (activePointersRef.current.size === 1) {
+      didMoveRef.current = false;
+      didPinchRef.current = false;
+      dragStartRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        originX: panOffsetRef.current.x,
+        originY: panOffsetRef.current.y,
+      };
+      if (zoomScaleRef.current > 1.05) {
+        setIsDraggingPan(true);
+      }
+    }
+  }
+
+  function handleLightboxPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const ratio = dist / pinchStartRef.current.distance;
+      const nextScale = Math.max(
+        1,
+        Math.min(3, pinchStartRef.current.scale * ratio)
+      );
+      zoomScaleRef.current = nextScale;
+      setZoomScale(nextScale);
+      const clamped = clampPanOffset(
+        panOffsetRef.current.x,
+        panOffsetRef.current.y,
+        nextScale
+      );
+      panOffsetRef.current = clamped;
+      setPanOffset(clamped);
+      return;
+    }
+
+    if (
+      activePointersRef.current.size === 1 &&
+      dragStartRef.current &&
+      dragStartRef.current.pointerId === e.pointerId
+    ) {
+      const dx = e.clientX - dragStartRef.current.startX;
+      const dy = e.clientY - dragStartRef.current.startY;
+      if (Math.hypot(dx, dy) > 6) {
+        didMoveRef.current = true;
+      }
+      if (zoomScaleRef.current > 1.05) {
+        const clamped = clampPanOffset(
+          dragStartRef.current.originX + dx,
+          dragStartRef.current.originY + dy,
+          zoomScaleRef.current
+        );
+        panOffsetRef.current = clamped;
+        setPanOffset(clamped);
+      }
+    }
+  }
+
+  function handleLightboxPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    activePointersRef.current.delete(e.pointerId);
+
+    if (activePointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+
+    if (activePointersRef.current.size === 1) {
+      const [remainingId, pt] = Array.from(activePointersRef.current.entries())[0];
+      dragStartRef.current = {
+        pointerId: remainingId,
+        startX: pt.x,
+        startY: pt.y,
+        originX: panOffsetRef.current.x,
+        originY: panOffsetRef.current.y,
+      };
+      return;
+    }
+
+    setIsDraggingPan(false);
+    const wasTap = !didMoveRef.current && !didPinchRef.current;
+    dragStartRef.current = null;
+
+    if (zoomScaleRef.current <= 1.02 && !wasTap) {
+      resetLightboxZoom();
+      return;
+    }
+
+    if (wasTap) {
+      toggleLightboxZoom();
+    }
+  }
 
   const recentExcludingCurrent = recentlyViewed.filter((r) => r.slug !== product.slug);
 
@@ -276,6 +564,7 @@ export function ProductDetailClient({
           {/* Mobile Swipeable Scroll-Snap Carousel (< 640px) */}
           <div className="relative sm:hidden">
             <div
+              ref={mobileCarouselRef}
               role="region"
               aria-label={`${product.name} photo gallery`}
               onScroll={(e) => {
@@ -291,22 +580,33 @@ export function ProductDetailClient({
               className="flex overflow-x-auto snap-x snap-mandatory scroll-smooth border border-hairline bg-studio [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {angles.map((angle, idx) => (
-                <div
-                  key={angle.key}
-                  className="relative aspect-[3/4] w-full shrink-0 snap-center bg-studio"
+                <button
+                  key={`${selectedColorIndex}-${angle.key}`}
+                  type="button"
+                  onClick={() => openLightboxAt(idx)}
+                  aria-label={`Inspect ${product.name} ${angle.label.toLowerCase()} full screen`}
+                  className="relative aspect-[3/4] w-full shrink-0 snap-center bg-studio focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-coffee"
                 >
                   <Image
                     src={resolveImageSrc(angle.src)}
-                    alt={`${product.name} — ${angle.label}`}
+                    alt={`${product.name} — ${currentVariant?.colorName ? `${currentVariant.colorName} ` : ""}${angle.label}`}
                     fill
                     priority={idx === 0}
                     sizes="100vw"
                     onError={() => markImageFailed(angle.src)}
                     className="object-cover"
                   />
-                </div>
+                </button>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => openLightboxAt(mobileSlideIndex)}
+              aria-label="Zoom studio photo"
+              className="absolute bottom-3 left-3 flex h-9 w-9 items-center justify-center border border-hairline bg-white/90 text-espresso hover:border-espresso transition-colors duration-150"
+            >
+              <ZoomIn size={16} strokeWidth={1.5} />
+            </button>
             <span
               aria-live="polite"
               className="pointer-events-none absolute bottom-3 right-3 bg-alabaster/90 px-2.5 py-1 text-[11px] font-medium text-espresso tabular-nums"
@@ -321,20 +621,20 @@ export function ProductDetailClient({
             <div className="sm:col-span-2 flex flex-col gap-3">
               {angles.map((angle) => (
                 <button
-                  key={angle.key}
+                  key={`${selectedColorIndex}-${angle.key}`}
                   type="button"
                   aria-label={`View ${angle.label.toLowerCase()}`}
-                  aria-pressed={activeAngle === angle.key}
+                  aria-pressed={activeAngleObj.key === angle.key}
                   onClick={() => setActiveAngle(angle.key)}
                   className={`group relative aspect-[3/4] w-full overflow-hidden border bg-studio transition-colors duration-150 ${
-                    activeAngle === angle.key
+                    activeAngleObj.key === angle.key
                       ? "border-espresso"
                       : "border-hairline hover:border-dusty"
                   }`}
                 >
                   <Image
                     src={resolveImageSrc(angle.src)}
-                    alt={`${product.name} — ${angle.label}`}
+                    alt={`${product.name} — ${currentVariant?.colorName ? `${currentVariant.colorName} ` : ""}${angle.label}`}
                     fill
                     sizes="120px"
                     onError={() => markImageFailed(angle.src)}
@@ -346,16 +646,45 @@ export function ProductDetailClient({
 
             {/* Primary 3:4 Portrait Stage */}
             <div className="sm:col-span-10">
-              <div className="relative aspect-[3/4] w-full lg:max-w-[calc((100svh-7.5rem)*0.75)] overflow-hidden border border-hairline bg-studio">
-                <Image
-                  src={resolveImageSrc(activeImageSrc)}
-                  alt={`${product.name} — ${activeAngleObj.label}`}
-                  fill
-                  priority
-                  sizes="(max-width: 1024px) 80vw, 52vw"
-                  onError={() => markImageFailed(activeImageSrc)}
-                  className="object-cover"
-                />
+              <div className="group relative aspect-[3/4] w-full lg:max-w-[calc((100svh-7.5rem)*0.75)] overflow-hidden border border-hairline bg-studio">
+                <button
+                  type="button"
+                  onClick={() => openLightboxAt(activeAngleIndex)}
+                  aria-label={`Open full-screen leather zoom for ${activeAngleObj.label.toLowerCase()}`}
+                  className="relative block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-coffee"
+                >
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={`${selectedColorIndex}-${activeAngleObj.key}-${activeImageSrc}`}
+                      initial={{ opacity: prefersReducedMotion ? 1 : 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: prefersReducedMotion ? 1 : 0 }}
+                      transition={{
+                        duration: prefersReducedMotion ? 0 : 0.22,
+                        ease: EASE,
+                      }}
+                      className="relative h-full w-full"
+                    >
+                      <Image
+                        src={resolveImageSrc(activeImageSrc)}
+                        alt={`${product.name} — ${currentVariant?.colorName ? `${currentVariant.colorName} ` : ""}${activeAngleObj.label}`}
+                        fill
+                        priority
+                        sizes="(max-width: 1024px) 80vw, 52vw"
+                        onError={() => markImageFailed(activeImageSrc)}
+                        className="object-cover"
+                      />
+                    </motion.div>
+                  </AnimatePresence>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openLightboxAt(activeAngleIndex)}
+                  aria-label="Inspect leather detail"
+                  className="absolute bottom-3 right-3 flex h-10 w-10 items-center justify-center border border-hairline bg-white/95 text-espresso hover:border-espresso transition-colors duration-150"
+                >
+                  <ZoomIn size={16} strokeWidth={1.5} />
+                </button>
               </div>
             </div>
           </div>
@@ -1030,8 +1359,153 @@ export function ProductDetailClient({
           </div>
         </div>
       )}
+      {/* Full-Screen Leather Lightbox */}
+      {lightboxOpen && (
+        <div
+          ref={lightboxDialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${product.name} full-screen leather gallery`}
+          tabIndex={-1}
+          className="fixed inset-0 z-50 flex flex-col bg-white focus:outline-none"
+        >
+          {/* Top Bar */}
+          <div className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-hairline px-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3 text-xs">
+              <span className="font-medium tracking-[0.1em] text-ink-muted uppercase tabular-nums shrink-0">
+                {product.productCode}
+              </span>
+              <span className="hidden sm:inline text-hairline">|</span>
+              <span className="hidden sm:inline truncate text-espresso font-medium">
+                {currentVariant?.colorName}
+              </span>
+              <span className="hidden md:inline text-ink-muted">
+                · {lightboxAngleObj.label}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <span
+                aria-live="polite"
+                className="text-xs font-medium text-ink-secondary tabular-nums px-1"
+              >
+                {lightboxIndex + 1} / {angles.length}
+              </span>
+              <button
+                type="button"
+                onClick={toggleLightboxZoom}
+                aria-label={zoomScale > 1.05 ? "Reset zoom to 1x" : "Zoom in to 2x"}
+                className="inline-flex h-10 items-center gap-1.5 border border-hairline bg-white px-3 text-xs font-medium text-espresso tabular-nums hover:border-espresso transition-colors duration-150"
+              >
+                {zoomScale > 1.05 ? (
+                  <ZoomOut size={16} strokeWidth={1.5} />
+                ) : (
+                  <ZoomIn size={16} strokeWidth={1.5} />
+                )}
+                <span>{zoomScale.toFixed(zoomScale % 1 === 0 ? 0 : 1)}×</span>
+              </button>
+              <button
+                type="button"
+                onClick={closeLightbox}
+                aria-label="Close lightbox"
+                className="inline-flex h-10 items-center gap-1.5 border border-espresso bg-white px-3.5 text-xs font-medium text-espresso hover:bg-espresso hover:text-alabaster transition-colors duration-150"
+              >
+                <X size={16} strokeWidth={1.5} />
+                <span>Close</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Interactive Zoom & Pan Stage */}
+          <div className="relative flex flex-1 min-h-0 items-center justify-center overflow-hidden bg-white">
+            <div
+              ref={lightboxStageRef}
+              onPointerDown={handleLightboxPointerDown}
+              onPointerMove={handleLightboxPointerMove}
+              onPointerUp={handleLightboxPointerUp}
+              onPointerCancel={handleLightboxPointerUp}
+              className={`relative h-full w-full select-none touch-none overflow-hidden flex items-center justify-center ${
+                zoomScale > 1.05
+                  ? isDraggingPan
+                    ? "cursor-grabbing"
+                    : "cursor-grab"
+                  : "cursor-zoom-in"
+              }`}
+            >
+              <div
+                style={{
+                  transform: `translate3d(${panOffset.x}px, ${panOffset.y}px, 0) scale(${zoomScale})`,
+                }}
+                className={`relative h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-[960px] will-change-transform ${
+                  isDraggingPan ? "" : "transition-transform duration-200 ease-editorial"
+                }`}
+              >
+                <Image
+                  src={resolveImageSrc(lightboxAngleObj.src)}
+                  alt={`${product.name} — ${currentVariant?.colorName ? `${currentVariant.colorName} ` : ""}${lightboxAngleObj.label}`}
+                  fill
+                  priority
+                  draggable={false}
+                  sizes="100vw"
+                  onError={() => markImageFailed(lightboxAngleObj.src)}
+                  className="object-contain pointer-events-none select-none"
+                />
+              </div>
+            </div>
+
+            {angles.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => stepLightbox(-1)}
+                  aria-label="Previous view"
+                  className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 flex h-11 w-11 items-center justify-center border border-hairline bg-white/95 text-espresso hover:border-espresso transition-colors duration-150"
+                >
+                  <ChevronLeft size={18} strokeWidth={1.5} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepLightbox(1)}
+                  aria-label="Next view"
+                  className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 flex h-11 w-11 items-center justify-center border border-hairline bg-white/95 text-espresso hover:border-espresso transition-colors duration-150"
+                >
+                  <ChevronRight size={18} strokeWidth={1.5} />
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Bottom Angle Strip */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline px-4 py-3 sm:px-6">
+            <p className="text-[11px] text-ink-muted hidden sm:block">
+              Tap or scroll to zoom · Drag to pan
+            </p>
+            <div className="flex flex-wrap items-center gap-2 mx-auto sm:mx-0">
+              {angles.map((angle, idx) => (
+                <button
+                  key={`lb-${selectedColorIndex}-${angle.key}`}
+                  type="button"
+                  aria-pressed={lightboxIndex === idx}
+                  onClick={() => {
+                    setLightboxIndex(idx);
+                    resetLightboxZoom();
+                  }}
+                  className={`h-9 border px-3 text-xs font-medium transition-colors duration-150 ${
+                    lightboxIndex === idx
+                      ? "border-espresso bg-espresso text-alabaster"
+                      : "border-hairline bg-white text-ink-secondary hover:border-espresso hover:text-espresso"
+                  }`}
+                >
+                  {angle.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Sticky Mobile PDP Buy Bar (< 1024px) */}
-      {showStickyBuyBar && !sizeGuideOpen && (
+      {showStickyBuyBar && !sizeGuideOpen && !lightboxOpen && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-alabaster px-6 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
           <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4">
             <div className="min-w-0 tabular-nums">

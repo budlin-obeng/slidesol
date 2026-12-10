@@ -37,6 +37,35 @@ const imageUrlSchema = z
     ALLOWED_IMAGE_URL_ERROR
   );
 
+const variantImagesSchema = z
+  .object({
+    speaker: imageUrlSchema.optional(),
+    side: imageUrlSchema.optional(),
+    top: imageUrlSchema.optional(),
+    onFoot: imageUrlSchema.optional(),
+  })
+  .optional();
+
+function cleanOptionalImages(images?: {
+  speaker?: string;
+  side?: string;
+  top?: string;
+  onFoot?: string;
+}) {
+  if (!images) return undefined;
+  const cleaned: {
+    speaker?: string;
+    side?: string;
+    top?: string;
+    onFoot?: string;
+  } = {};
+  if (images.speaker && images.speaker.trim()) cleaned.speaker = images.speaker.trim();
+  if (images.side && images.side.trim()) cleaned.side = images.side.trim();
+  if (images.top && images.top.trim()) cleaned.top = images.top.trim();
+  if (images.onFoot && images.onFoot.trim()) cleaned.onFoot = images.onFoot.trim();
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
 const variantSchema = z.object({
   colorName: z.string().trim().min(1, "Color name is required.").max(60),
   colorHex: z
@@ -64,6 +93,7 @@ const variantSchema = z.object({
       },
       "Duplicate size entries are not allowed within the same colorway."
     ),
+  images: variantImagesSchema,
 });
 
 const createProductSchema = z.object({
@@ -89,6 +119,7 @@ const createProductSchema = z.object({
       speaker: imageUrlSchema.optional(),
       side: imageUrlSchema.optional(),
       top: imageUrlSchema.optional(),
+      onFoot: imageUrlSchema.optional(),
     })
     .optional(),
   variants: z
@@ -433,14 +464,20 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const cleanedVariants = data.variants.map((variant) => ({
-      colorName: variant.colorName.trim(),
-      colorHex: variant.colorHex.trim(),
-      sizes: variant.sizes.map((s) => ({
-        size: s.size.trim(),
-        stock: Math.max(0, Math.floor(s.stock)),
-      })),
-    }));
+    const cleanedVariants = data.variants.map((variant) => {
+      const variantImages = cleanOptionalImages(variant.images);
+      return {
+        colorName: variant.colorName.trim(),
+        colorHex: variant.colorHex.trim(),
+        sizes: variant.sizes.map((s) => ({
+          size: s.size.trim(),
+          stock: Math.max(0, Math.floor(s.stock)),
+        })),
+        ...(variantImages ? { images: variantImages } : {}),
+      };
+    });
+
+    const onFootImage = data.images?.onFoot?.trim() || "";
 
     let created = null;
     const maxAttempts = isAutoCode || !hasExplicitSlug ? 5 : 1;
@@ -461,6 +498,7 @@ export async function POST(request: NextRequest) {
               data.images?.speaker || "/images/products/sld-001-speaker.jpg",
             side: data.images?.side || "/images/products/sld-001-side.jpg",
             top: data.images?.top || "/images/products/sld-001-top.jpg",
+            ...(onFootImage ? { onFoot: onFootImage } : {}),
           },
           variants: cleanedVariants,
           flags: {

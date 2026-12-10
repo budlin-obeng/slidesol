@@ -9,10 +9,23 @@ import Order, {
 import { getSession, requireAdminSession, SessionPayload } from "@/lib/auth";
 import { dispatchOrderStageNotifications } from "@/lib/notifications";
 import { finalizePaidOrder } from "@/lib/inventory";
+import { recordAdminAudit } from "@/lib/audit";
+import {
+  checkRateLimitAsync,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 function isClerkSession(session: SessionPayload): boolean {
   return (session as SessionPayload & { provider?: string }).provider === "clerk";
 }
+
+const DISPATCH_STAGES: ReadonlySet<TrackingStage> = new Set([
+  "Shipped",
+  "In Transit",
+  "Out for Delivery",
+  "Delivered",
+]);
 
 const patchOrderSchema = z.object({
   trackingNumber: z.string().trim().max(100).optional(),
@@ -31,6 +44,7 @@ const patchOrderSchema = z.object({
     .optional(),
   paymentStatus: z.enum(["Pending", "Paid", "Failed"]).optional(),
   markPaid: z.boolean().optional(),
+  clearFraudHold: z.boolean().optional(),
   channel: z.string().trim().max(40).optional(),
   stage: z.enum(TRACKING_STAGES).optional(),
   note: z.string().trim().max(300).optional(),
@@ -97,8 +111,13 @@ export async function GET(
         );
       }
 
-      const { notifications: _internalNotifications, ...customerOrder } = order;
+      const {
+        notifications: _internalNotifications,
+        fraudCheck: _internalFraudCheck,
+        ...customerOrder
+      } = order;
       void _internalNotifications;
+      void _internalFraudCheck;
       return NextResponse.json(
         { order: customerOrder },
         { headers: NO_STORE_PRIVATE_HEADERS }
@@ -124,6 +143,18 @@ export async function PATCH(
     return NextResponse.json(
       { error: "Admin access required." },
       { status: 401 }
+    );
+  }
+
+  const ip = getClientIp(request);
+  const limit = await checkRateLimitAsync(`admin:orders:patch:${admin.userId}`, {
+    limit: 60,
+    windowMs: 15 * 60_000,
+  });
+  if (!limit.allowed) {
+    return rateLimitResponse(
+      limit.retryAfterSeconds,
+      "Too many order updates. Please wait a moment."
     );
   }
 
@@ -225,7 +256,27 @@ export async function PATCH(
       metadataChanged = true;
     }
 
-    // Persist courier/tracking/ETA/address edits before running Paid finalization
+    let fraudHoldCleared = false;
+    if (data.clearFraudHold === true) {
+      if (order.fraudCheck && !order.fraudCheck.clearedAt) {
+        order.fraudCheck.clearedBy = admin.email;
+        order.fraudCheck.clearedAt = new Date();
+        metadataChanged = true;
+        fraudHoldCleared = true;
+      } else if (!order.fraudCheck) {
+        order.fraudCheck = {
+          score: 0,
+          level: "low",
+          reasons: [],
+          clearedBy: admin.email,
+          clearedAt: new Date(),
+        };
+        metadataChanged = true;
+        fraudHoldCleared = true;
+      }
+    }
+
+    // Persist courier/tracking/ETA/address/fraud-clear edits before running Paid finalization
     if (metadataChanged) {
       await order.save();
     }
@@ -285,6 +336,20 @@ export async function PATCH(
       if (isPostPaymentStage && order.payment.status !== "Paid") {
         return NextResponse.json(
           { error: "Confirm payment before advancing fulfillment stages." },
+          { status: 409 }
+        );
+      }
+
+      if (
+        DISPATCH_STAGES.has(targetStage) &&
+        order.fraudCheck?.level === "review" &&
+        !order.fraudCheck?.clearedAt
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Clear the fraud review hold before dispatching this order.",
+          },
           { status: 409 }
         );
       }
@@ -402,6 +467,24 @@ export async function PATCH(
         }
       }
     }
+
+    const auditParts: string[] = [];
+    if (data.markPaid) auditParts.push(`markPaid(${data.channel || "manual"})`);
+    if (fraudHoldCleared) auditParts.push("clearFraudHold");
+    if (data.stage) auditParts.push(`stage=${data.stage}`);
+    if (data.trackingNumber !== undefined) auditParts.push(`tracking=${data.trackingNumber || "cleared"}`);
+    if (data.courier) auditParts.push(`courier=${data.courier}`);
+    if (data.note) auditParts.push(`note=${data.note.slice(0, 80)}`);
+
+    await recordAdminAudit({
+      actorClerkId: admin.userId,
+      actorEmail: admin.email,
+      action: "order.update",
+      resourceType: "Order",
+      resourceId: order.orderNumber,
+      summary: auditParts.join("; ") || "Updated order metadata",
+      ip,
+    });
 
     return NextResponse.json({
       order,

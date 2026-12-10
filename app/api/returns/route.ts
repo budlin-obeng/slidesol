@@ -5,6 +5,12 @@ import { connectDB } from "@/lib/db";
 import ReturnRequest from "@/models/ReturnRequest";
 import Order from "@/models/Order";
 import { getSession, requireAdminSession, SessionPayload } from "@/lib/auth";
+import { recordAdminAudit } from "@/lib/audit";
+import {
+  checkRateLimitAsync,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 function isClerkSession(session: SessionPayload): boolean {
   return (session as SessionPayload & { provider?: string }).provider === "clerk";
@@ -272,6 +278,15 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
+  const ip = getClientIp(request);
+  const patchLimit = await checkRateLimitAsync(`admin:returns:${admin.userId}`, {
+    limit: 40,
+    windowMs: 15 * 60_000,
+  });
+  if (!patchLimit.allowed) {
+    return rateLimitResponse(patchLimit.retryAfterSeconds, "Too many return updates. Please wait.");
+  }
+
   try {
     let body: unknown;
     try {
@@ -315,6 +330,16 @@ export async function PATCH(request: NextRequest) {
       existing.adminNote = parsed.data.adminNote;
     }
     await existing.save();
+
+    await recordAdminAudit({
+      actorClerkId: admin.userId,
+      actorEmail: admin.email,
+      action: "return.update",
+      resourceType: "ReturnRequest",
+      resourceId: existing.orderNumber,
+      summary: `status=${existing.status}${parsed.data.adminNote ? `; note=${parsed.data.adminNote.slice(0, 80)}` : ""}`,
+      ip,
+    });
 
     return NextResponse.json({ returnRequest: existing });
   } catch (error) {

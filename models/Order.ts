@@ -32,6 +32,14 @@ export interface INotificationLog {
   sentAt: Date;
 }
 
+export interface IFraudCheck {
+  score: number;
+  level: "low" | "medium" | "review";
+  reasons: string[];
+  clearedBy?: string;
+  clearedAt?: Date;
+}
+
 export interface IOrder extends Document {
   orderNumber: string;
   userId?: Types.ObjectId;
@@ -75,6 +83,7 @@ export interface IOrder extends Document {
   idempotencyKey?: string;
   inventoryDecremented: boolean;
   oversoldRefundRequired?: boolean;
+  fraudCheck?: IFraudCheck;
   notifications: INotificationLog[];
   createdAt: Date;
   updatedAt: Date;
@@ -114,6 +123,17 @@ const NotificationLogSchema = new Schema<INotificationLog>(
     status: { type: String, enum: ["logged", "sent", "failed"], default: "logged" },
     provider: { type: String, default: "console" },
     sentAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
+const FraudCheckSchema = new Schema<IFraudCheck>(
+  {
+    score: { type: Number, required: true, min: 0 },
+    level: { type: String, required: true, enum: ["low", "medium", "review"] },
+    reasons: { type: [String], default: [] },
+    clearedBy: { type: String, trim: true },
+    clearedAt: { type: Date },
   },
   { _id: false }
 );
@@ -181,6 +201,7 @@ const OrderSchema = new Schema<IOrder>(
     idempotencyKey: { type: String, trim: true },
     inventoryDecremented: { type: Boolean, default: false },
     oversoldRefundRequired: { type: Boolean, default: false },
+    fraudCheck: { type: FraudCheckSchema, required: false },
     notifications: { type: [NotificationLogSchema], default: [] },
   },
   { timestamps: true }

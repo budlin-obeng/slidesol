@@ -24,7 +24,8 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const prefersReducedMotion = useReducedMotion();
-  const { currency } = useStore();
+  const { currency, footProfile } = useStore();
+  const savedEu = footProfile?.recommendedEu?.trim() || "";
 
   const catalogMaxPriceGHS = useMemo(() => {
     const highest = initialProducts.reduce(
@@ -49,6 +50,7 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
   const [style, setStyle] = useState("");
   const [maxPriceGHS, setMaxPriceGHS] = useState<number>(catalogMaxPriceGHS);
   const [inStockOnly, setInStockOnly] = useState(false);
+  const [myFitOnly, setMyFitOnly] = useState(false);
   const [sort, setSort] = useState("newest");
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
@@ -126,6 +128,23 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
       }
       if (style && p.style !== style) return false;
       if (p.priceGHS > maxPriceGHS) return false;
+      if (myFitOnly && savedEu) {
+        const normalizedSavedEu = savedEu.toLowerCase();
+        const normalizedColor = color.trim().toLowerCase();
+        const hasSavedFitStock = p.variants.some((v) => {
+          if (
+            normalizedColor &&
+            v.colorName.trim().toLowerCase() !== normalizedColor
+          ) {
+            return false;
+          }
+          return v.sizes.some(
+            (s) =>
+              s.size.trim().toLowerCase() === normalizedSavedEu && s.stock > 0
+          );
+        });
+        if (!hasSavedFitStock) return false;
+      }
       if (color || size || inStockOnly) {
         const normalizedColor = color.trim().toLowerCase();
         const normalizedSize = size.trim().toLowerCase();
@@ -167,7 +186,7 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
       );
     }
     return list;
-  }, [initialProducts, category, size, color, style, maxPriceGHS, inStockOnly, sort]);
+  }, [initialProducts, category, size, color, style, maxPriceGHS, inStockOnly, myFitOnly, savedEu, sort]);
 
   function resetFilters() {
     setCategory("All");
@@ -176,6 +195,7 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
     setStyle("");
     setMaxPriceGHS(catalogMaxPriceGHS);
     setInStockOnly(false);
+    setMyFitOnly(false);
   }
 
   const activeFilterCount =
@@ -184,7 +204,8 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
     (color ? 1 : 0) +
     (style ? 1 : 0) +
     (maxPriceGHS < catalogMaxPriceGHS ? 1 : 0) +
-    (inStockOnly ? 1 : 0);
+    (inStockOnly ? 1 : 0) +
+    (myFitOnly && savedEu ? 1 : 0);
 
   function renderFilterPanel(scope: "desktop" | "mobile") {
     const priceId = `catalog-max-price-${scope}`;
@@ -401,6 +422,29 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
         </aside>
 
         <div className="min-w-0 lg:col-span-9">
+          {savedEu && (
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border border-hairline bg-studio px-4 py-3 text-xs">
+              <span className="text-ink-secondary tabular-nums">
+                Your saved fit:{" "}
+                <strong className="font-medium text-espresso">
+                  EU {savedEu}
+                </strong>
+              </span>
+              <button
+                type="button"
+                aria-pressed={myFitOnly}
+                onClick={() => setMyFitOnly((prev) => !prev)}
+                className={`inline-flex min-h-[36px] items-center border px-3.5 text-xs font-medium tabular-nums transition-colors duration-150 ${
+                  myFitOnly
+                    ? "border-espresso bg-espresso text-alabaster hover:bg-coffee"
+                    : "border-hairline bg-alabaster text-espresso hover:border-espresso"
+                }`}
+              >
+                {myFitOnly ? `Showing EU ${savedEu}` : "Show my fit only"}
+              </button>
+            </div>
+          )}
+
           {filtered.length === 0 ? (
             <div className="border border-hairline bg-studio px-6 py-16 sm:px-8 sm:py-20 text-center">
               <p className="font-serif text-2xl font-light text-espresso">

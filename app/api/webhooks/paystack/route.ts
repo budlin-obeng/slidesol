@@ -98,10 +98,11 @@ export async function POST(request: NextRequest) {
           ? String(event.data.metadata.orderNumber).trim().toUpperCase()
           : "";
 
+      const requireLiveDomain =
+        secretKey.startsWith("sk_live_") ||
+        process.env.STRICT_PRODUCTION_KEYS === "true";
       const domainMismatch =
-        process.env.NODE_ENV === "production" &&
-        Boolean(txDomain) &&
-        txDomain !== "live";
+        requireLiveDomain && Boolean(txDomain) && txDomain !== "live";
       const metadataMismatch =
         Boolean(metaOrderNumber) &&
         metaOrderNumber !== order.orderNumber.toUpperCase();

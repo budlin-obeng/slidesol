@@ -20,10 +20,13 @@ import {
 } from "@/lib/inventory";
 import { isPlaceholderValue } from "@/lib/notifications";
 import {
-  checkRateLimit,
+  checkRateLimitAsync,
   getClientIp,
   rateLimitResponse,
 } from "@/lib/rate-limit";
+import { verifyTurnstileToken } from "@/lib/turnstile";
+import { scoreOrderFraud } from "@/lib/fraud";
+import { logSecurityAlert } from "@/lib/logger";
 
 function isClerkSession(session: SessionPayload): boolean {
   return (session as SessionPayload & { provider?: string }).provider === "clerk";
@@ -109,6 +112,7 @@ const createOrderSchema = z.object({
     .max(25),
   discountCode: z.string().trim().max(40).optional().default(""),
   giftNote: z.string().trim().max(180).optional().default(""),
+  turnstileToken: z.string().trim().max(2048).optional().default(""),
   displayCurrency: z.enum(["GHS", "USD", "GBP", "EUR"]).optional().default("GHS"),
 });
 
@@ -158,7 +162,7 @@ export async function GET(request: NextRequest) {
         : { userId: session.userId };
 
     const orders = await Order.find(customerQuery)
-      .select("-notifications")
+      .select("-notifications -fraudCheck")
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
@@ -175,7 +179,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const ip = getClientIp(request);
-  const limit = checkRateLimit(`orders:create:ip:${ip}`, {
+  const limit = await checkRateLimitAsync(`orders:create:ip:${ip}`, {
     limit: 15,
     windowMs: 15 * 60_000,
   });
@@ -329,6 +333,36 @@ export async function POST(request: NextRequest) {
     await connectDB();
     const session = await getSession();
 
+    if (!session) {
+      const turnstile = await verifyTurnstileToken(data.turnstileToken, ip);
+      if (!turnstile.ok) {
+        return NextResponse.json(
+          { error: turnstile.error || "Human verification failed." },
+          { status: 400 }
+        );
+      }
+    }
+
+    const oneHourAgo = new Date(Date.now() - 60 * 60_000);
+    const normalizedEmail = data.customer.email.trim().toLowerCase();
+    const recentPendingCount = await Order.countDocuments({
+      "payment.status": "Pending",
+      createdAt: { $gte: oneHourAgo },
+      $or: [
+        { "customer.email": normalizedEmail },
+        { "customer.phone": data.customer.phone.trim() },
+      ],
+    });
+    if (recentPendingCount >= 5) {
+      return NextResponse.json(
+        {
+          error:
+            "You have several pending checkout attempts. Please complete an existing order or wait before creating another.",
+        },
+        { status: 429 }
+      );
+    }
+
     const rawIdempotencyKey = (
       request.headers.get("idempotency-key") || ""
     ).trim();
@@ -474,6 +508,28 @@ export async function POST(request: NextRequest) {
 
     const sanitizedGiftNote = sanitizeGiftNote(data.giftNote || "");
 
+    const totalPairs = pricedItems.reduce((sum, item) => sum + item.quantity, 0);
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [priorPaidCount, recentFailedOrders] = await Promise.all([
+      Order.countDocuments({
+        "customer.email": normalizedEmail,
+        "payment.status": "Paid",
+      }),
+      Order.countDocuments({
+        "customer.email": normalizedEmail,
+        "payment.status": "Failed",
+        createdAt: { $gte: twentyFourHoursAgo },
+      }),
+    ]);
+
+    const fraudCheck = scoreOrderFraud({
+      totalGHS,
+      totalPairs,
+      isFirstTimeCustomer: priorPaidCount === 0,
+      isInternationalDhl: !isGhana && quote.courier === "DHL",
+      recentFailedOrders,
+    });
+
     let order;
     try {
       order = await Order.create({
@@ -508,9 +564,23 @@ export async function POST(request: NextRequest) {
           channel: "",
         },
         giftNote: sanitizedGiftNote,
+        fraudCheck,
         ...(idempotencyKey ? { idempotencyKey } : {}),
         inventoryDecremented: false,
       });
+
+      if (fraudCheck.level === "review") {
+        logSecurityAlert("order_fraud_review_flagged", {
+          orderNumber: order.orderNumber,
+          email: normalizedEmail,
+          totalGHS,
+          totalPairs,
+          courier: quote.courier,
+          country: resolvedCountry,
+          score: fraudCheck.score,
+          reasons: fraudCheck.reasons,
+        });
+      }
     } catch (createErr: unknown) {
       const mongoErr = createErr as {
         code?: number;

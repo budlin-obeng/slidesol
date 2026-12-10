@@ -17,6 +17,8 @@ import {
   X,
   Gift,
   RefreshCw,
+  ShieldAlert,
+  Loader2,
 } from "lucide-react";
 import { TRACKING_STAGES } from "@/lib/tracking-stages";
 import { formatGHS } from "@/lib/currency";
@@ -85,6 +87,13 @@ interface AdminOrder {
     paidAt?: string;
   };
   giftNote?: string;
+  fraudCheck?: {
+    score: number;
+    level: "low" | "medium" | "review";
+    reasons: string[];
+    clearedBy?: string;
+    clearedAt?: string;
+  };
   inventoryDecremented?: boolean;
   oversoldRefundRequired?: boolean;
   notifications?: AdminOrderNotification[];
@@ -198,6 +207,12 @@ export default function AdminOrdersPage() {
   const [resendFeedback, setResendFeedback] = useState<{
     type: "success" | "error";
     text: string;
+  } | null>(null);
+  const [generatingWaybill, setGeneratingWaybill] = useState(false);
+  const [waybillFeedback, setWaybillFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+    labelUrl?: string;
   } | null>(null);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
@@ -360,6 +375,7 @@ export default function AdminOrdersPage() {
     setNoteInput("");
     setFeedback("");
     setResendFeedback(null);
+    setWaybillFeedback(null);
     setError("");
     setMobileView("inspector");
     if (typeof window !== "undefined" && window.innerWidth < 1280) {
@@ -419,6 +435,43 @@ export default function AdminOrdersPage() {
       await loadOrders({ silent: true });
     }
     setResendingNotification(false);
+  }
+
+  async function handleGenerateWaybill(order: AdminOrder) {
+    if (generatingWaybill) return;
+    setGeneratingWaybill(true);
+    setWaybillFeedback(null);
+
+    const result = await safeFetchJson<{
+      ok?: boolean;
+      trackingNumber?: string;
+      labelUrl?: string;
+      error?: string;
+    }>(
+      `/api/orders/${encodeURIComponent(order.orderNumber)}/waybill`,
+      {
+        method: "POST",
+      }
+    );
+
+    if (!result.ok || !result.data?.ok || !result.data.trackingNumber) {
+      setWaybillFeedback({
+        type: "error",
+        text:
+          result.data?.error ||
+          result.error ||
+          "Could not generate courier waybill.",
+      });
+    } else {
+      setTrackingInput(result.data.trackingNumber);
+      setWaybillFeedback({
+        type: "success",
+        text: `Waybill ${result.data.trackingNumber} generated and saved.`,
+        labelUrl: result.data.labelUrl,
+      });
+      await loadOrders({ silent: true });
+    }
+    setGeneratingWaybill(false);
   }
 
   function buildLogisticsPayload(order: AdminOrder): Record<string, unknown> {
@@ -515,6 +568,17 @@ export default function AdminOrdersPage() {
   const selectedIsPaymentReversedOrDisputed =
     selected?.payment.status === "Reversed" ||
     selected?.payment.status === "Disputed";
+  const selectedHasActiveFraudHold = Boolean(
+    selected?.fraudCheck?.level === "review" && !selected?.fraudCheck?.clearedAt
+  );
+  const canGenerateWaybill = Boolean(
+    selected &&
+      selected.payment.status === "Paid" &&
+      selected.deliveryMethod !== "pickup" &&
+      courierInput !== "In-Store Pickup" &&
+      !selected.trackingNumber?.trim() &&
+      !trackingInput.trim()
+  );
 
   return (
     <div className="space-y-6 sm:space-y-8">
@@ -699,6 +763,12 @@ export default function AdminOrdersPage() {
                                 Oversold
                               </span>
                             )}
+                            {order.fraudCheck?.level === "review" &&
+                              !order.fraudCheck?.clearedAt && (
+                                <span className="rounded-[3px] border border-amber-400 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
+                                  Fraud hold
+                                </span>
+                              )}
                             {isReversedOrDisputed && (
                               <span className="rounded-[3px] border border-red-700 bg-red-700 px-1.5 py-0.5 text-[10px] font-medium text-white">
                                 {order.payment.status === "Disputed"
@@ -820,6 +890,58 @@ export default function AdminOrdersPage() {
                           notify the customer.
                         </p>
                       </div>
+                    </div>
+                  )}
+
+                  {selectedHasActiveFraudHold && selected.fraudCheck && (
+                    <div
+                      role="alert"
+                      className="flex flex-col gap-3 rounded-[4px] border border-amber-400 bg-amber-50/70 px-4 py-3.5 text-xs text-espresso sm:flex-row sm:items-start sm:justify-between"
+                    >
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <ShieldAlert
+                          size={16}
+                          strokeWidth={1.5}
+                          className="mt-0.5 shrink-0 text-amber-900"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-medium text-amber-950">
+                              Fraud review hold
+                            </p>
+                            {typeof selected.fraudCheck.score === "number" && (
+                              <span className="text-[11px] text-amber-900 tabular-nums">
+                                Risk score {selected.fraudCheck.score}
+                              </span>
+                            )}
+                          </div>
+                          {selected.fraudCheck.reasons.length > 0 ? (
+                            <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-ink-secondary">
+                              {selected.fraudCheck.reasons.map((reason, idx) => (
+                                <li key={`${reason}-${idx}`}>{reason}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="mt-1 text-ink-secondary">
+                              Verify customer details and Paystack settlement
+                              before dispatch.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() =>
+                          handleUpdateOrder(
+                            { clearFraudHold: true },
+                            `Fraud review hold cleared for ${selected.orderNumber}.`
+                          )
+                        }
+                        className={`h-11 shrink-0 rounded-[4px] border border-espresso bg-studio px-3.5 text-xs font-medium text-espresso hover:bg-espresso hover:text-alabaster transition-colors duration-150 disabled:opacity-60 lg:h-9 ${FOCUS_RING}`}
+                      >
+                        {saving ? "Clearing..." : "Approve & clear hold"}
+                      </button>
                     </div>
                   )}
 
@@ -1139,14 +1261,66 @@ export default function AdminOrdersPage() {
                         >
                           Tracking / waybill number
                         </label>
-                        <input
-                          id="order-tracking"
-                          type="text"
-                          value={trackingInput}
-                          onChange={(e) => setTrackingInput(e.target.value)}
-                          placeholder="SPD-GH-0000000 or DHL-0000000000"
-                          className={`h-11 w-full rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso tabular-nums focus:border-espresso lg:h-10 ${FOCUS_RING}`}
-                        />
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                          <input
+                            id="order-tracking"
+                            type="text"
+                            value={trackingInput}
+                            onChange={(e) => setTrackingInput(e.target.value)}
+                            placeholder="SPD-GH-0000000 or DHL-0000000000"
+                            className={`h-11 min-w-0 flex-1 rounded-[4px] border border-hairline bg-alabaster px-3 text-xs text-espresso tabular-nums focus:border-espresso lg:h-10 ${FOCUS_RING}`}
+                          />
+                          {canGenerateWaybill && (
+                            <button
+                              type="button"
+                              disabled={generatingWaybill || saving}
+                              onClick={() => handleGenerateWaybill(selected)}
+                              className={`inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-[4px] border border-hairline bg-studio px-3 text-xs font-medium text-espresso hover:border-espresso transition-colors duration-150 disabled:opacity-60 lg:h-10 ${FOCUS_RING}`}
+                            >
+                              {generatingWaybill && (
+                                <Loader2
+                                  size={16}
+                                  strokeWidth={1.5}
+                                  className="animate-spin text-coffee"
+                                />
+                              )}
+                              <span>
+                                {generatingWaybill
+                                  ? "Generating..."
+                                  : "Generate waybill"}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                        {waybillFeedback && (
+                          <p
+                            role={
+                              waybillFeedback.type === "error"
+                                ? "alert"
+                                : "status"
+                            }
+                            className={`mt-1.5 text-[11px] leading-snug ${
+                              waybillFeedback.type === "error"
+                                ? "text-red-700"
+                                : "text-coffee"
+                            }`}
+                          >
+                            {waybillFeedback.text}
+                            {waybillFeedback.labelUrl && (
+                              <>
+                                {" "}
+                                <a
+                                  href={waybillFeedback.labelUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="underline hover:text-espresso"
+                                >
+                                  Open label
+                                </a>
+                              </>
+                            )}
+                          </p>
+                        )}
                       </div>
 
                       <div>

@@ -5,10 +5,18 @@ export interface ISizeStock {
   stock: number;
 }
 
+export interface IProductVariantImages {
+  speaker?: string;
+  side?: string;
+  top?: string;
+  onFoot?: string;
+}
+
 export interface IProductVariant {
   colorName: string;
   colorHex: string;
   sizes: ISizeStock[];
+  images?: IProductVariantImages;
 }
 
 export interface IProduct extends Document {
@@ -25,6 +33,7 @@ export interface IProduct extends Document {
     speaker: string;
     side: string;
     top: string;
+    onFoot?: string;
   };
   variants: IProductVariant[];
   flags: {
@@ -44,11 +53,22 @@ const SizeStockSchema = new Schema<ISizeStock>(
   { _id: false }
 );
 
+const VariantImagesSchema = new Schema<IProductVariantImages>(
+  {
+    speaker: { type: String, trim: true },
+    side: { type: String, trim: true },
+    top: { type: String, trim: true },
+    onFoot: { type: String, trim: true },
+  },
+  { _id: false }
+);
+
 const VariantSchema = new Schema<IProductVariant>(
   {
     colorName: { type: String, required: true, trim: true },
     colorHex: { type: String, required: true, trim: true },
     sizes: { type: [SizeStockSchema], required: true, default: [] },
+    images: { type: VariantImagesSchema, required: false },
   },
   { _id: false }
 );
@@ -87,6 +107,7 @@ const ProductSchema = new Schema<IProduct>(
       speaker: { type: String, required: true },
       side: { type: String, required: true },
       top: { type: String, required: true },
+      onFoot: { type: String, trim: true },
     },
     variants: { type: [VariantSchema], required: true, default: [] },
     flags: {

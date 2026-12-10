@@ -3,6 +3,13 @@ import { unstable_cache } from "next/cache";
 import { connectDB } from "@/lib/db";
 import Product, { IProduct } from "@/models/Product";
 
+export interface SerializedVariantImages {
+  speaker?: string;
+  side?: string;
+  top?: string;
+  onFoot?: string;
+}
+
 export interface SerializedProduct {
   _id: string;
   productCode: string;
@@ -18,11 +25,13 @@ export interface SerializedProduct {
     speaker: string;
     side: string;
     top: string;
+    onFoot?: string;
   };
   variants: {
     colorName: string;
     colorHex: string;
     sizes: { size: string; stock: number }[];
+    images?: SerializedVariantImages;
   }[];
   flags: {
     isNewArrival: boolean;
@@ -57,7 +66,32 @@ type LeanProductDoc = Pick<
   createdAt?: Date | string;
 };
 
+function serializeVariantImages(
+  images?: SerializedVariantImages
+): SerializedVariantImages | undefined {
+  if (!images) return undefined;
+  const cleaned: SerializedVariantImages = {};
+  if (typeof images.speaker === "string" && images.speaker.trim()) {
+    cleaned.speaker = images.speaker.trim();
+  }
+  if (typeof images.side === "string" && images.side.trim()) {
+    cleaned.side = images.side.trim();
+  }
+  if (typeof images.top === "string" && images.top.trim()) {
+    cleaned.top = images.top.trim();
+  }
+  if (typeof images.onFoot === "string" && images.onFoot.trim()) {
+    cleaned.onFoot = images.onFoot.trim();
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
 export function serializeProduct(d: LeanProductDoc): SerializedProduct {
+  const onFoot =
+    typeof d.images?.onFoot === "string" && d.images.onFoot.trim()
+      ? d.images.onFoot.trim()
+      : undefined;
+
   return {
     _id: String(d._id),
     productCode: d.productCode,
@@ -69,8 +103,21 @@ export function serializeProduct(d: LeanProductDoc): SerializedProduct {
     priceGHS: d.priceGHS,
     description: d.description,
     details: d.details || [],
-    images: d.images,
-    variants: d.variants,
+    images: {
+      speaker: d.images.speaker,
+      side: d.images.side,
+      top: d.images.top,
+      ...(onFoot ? { onFoot } : {}),
+    },
+    variants: (d.variants || []).map((variant) => {
+      const variantImages = serializeVariantImages(variant.images);
+      return {
+        colorName: variant.colorName,
+        colorHex: variant.colorHex,
+        sizes: variant.sizes,
+        ...(variantImages ? { images: variantImages } : {}),
+      };
+    }),
     flags: d.flags,
     createdAt: d.createdAt ? new Date(d.createdAt).toISOString() : undefined,
   };

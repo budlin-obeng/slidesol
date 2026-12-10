@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { v2 as cloudinary } from "cloudinary";
 import { requireAdminSession } from "@/lib/auth";
+import { recordAdminAudit } from "@/lib/audit";
 import {
-  checkRateLimit,
+  checkRateLimitAsync,
   getClientIp,
   rateLimitResponse,
 } from "@/lib/rate-limit";
@@ -115,7 +116,7 @@ export async function POST(request: NextRequest) {
   }
 
   const clientIp = getClientIp(request);
-  const rateLimit = checkRateLimit(`upload:${clientIp}`, {
+  const rateLimit = await checkRateLimitAsync(`upload:${clientIp}`, {
     limit: 30,
     windowMs: 15 * 60 * 1000,
   });
@@ -271,6 +272,16 @@ export async function POST(request: NextRequest) {
       version: result.version,
       format: result.format,
       transformation: [{ quality: "auto", fetch_format: "auto" }],
+    });
+
+    await recordAdminAudit({
+      actorClerkId: admin.userId,
+      actorEmail: admin.email,
+      action: "media.upload",
+      resourceType: "CloudinaryAsset",
+      resourceId: result.public_id,
+      summary: `Uploaded ${detectedMime} (${Math.round(buffer.length / 1024)} KB)`,
+      ip: clientIp,
     });
 
     return NextResponse.json({

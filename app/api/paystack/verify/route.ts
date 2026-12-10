@@ -139,10 +139,11 @@ async function verifyReference(reference: string) {
         ? String(tx.metadata.orderNumber).trim().toUpperCase()
         : "";
 
+    const requireLiveDomain =
+      secretKey.startsWith("sk_live_") ||
+      process.env.STRICT_PRODUCTION_KEYS === "true";
     const domainValid =
-      process.env.NODE_ENV !== "production" ||
-      !txDomain ||
-      txDomain === "live";
+      !requireLiveDomain || !txDomain || txDomain === "live";
     const metadataValid =
       !metaOrderNumber ||
       metaOrderNumber === order.orderNumber.toUpperCase();

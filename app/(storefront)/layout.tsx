@@ -3,6 +3,7 @@ import { Header } from "@/components/storefront/Header";
 import { StoreDrawers } from "@/components/storefront/Drawers";
 import { Footer } from "@/components/storefront/Footer";
 import { CookieConsent } from "@/components/storefront/CookieConsent";
+import { WebVitalsReporter } from "@/components/providers/WebVitalsReporter";
 
 export default function StorefrontLayout({
   children,
@@ -24,6 +25,7 @@ export default function StorefrontLayout({
       </main>
       <Footer />
       <CookieConsent />
+      <WebVitalsReporter />
     </div>
   );
 }

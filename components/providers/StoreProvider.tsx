@@ -144,6 +144,36 @@ function parseBag(raw: unknown): BagItem[] {
   return valid;
 }
 
+function parseServerCartItems(raw: unknown): BagItem[] {
+  if (!Array.isArray(raw)) return [];
+  const normalized = raw.map((entry) => {
+    if (!entry || typeof entry !== "object") return entry;
+    const item = entry as Record<string, unknown>;
+    return {
+      ...item,
+      unitPriceGHS:
+        typeof item.unitPriceGHS === "number"
+          ? item.unitPriceGHS
+          : item.priceGHS,
+    };
+  });
+  return parseBag(normalized);
+}
+
+function serializeBagForServer(items: BagItem[]) {
+  return items.slice(0, 25).map((item) => ({
+    productId: item.productId,
+    productCode: item.productCode,
+    slug: item.slug,
+    name: item.name,
+    image: item.image,
+    color: item.color,
+    size: item.size,
+    priceGHS: item.unitPriceGHS,
+    quantity: Math.max(1, Math.min(20, Math.floor(item.quantity))),
+  }));
+}
+
 function parseWishlist(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -263,6 +293,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const bagRef = useRef<BagItem[]>([]);
   const wishlistRef = useRef<string[]>([]);
   const wishlistOwnerRef = useRef<string | null>(null);
+  const cartSyncedForUserRef = useRef<string | null>(null);
+  const cartSyncReadyRef = useRef(false);
+  const suppressNextCartSyncRef = useRef(false);
 
   const setWishlistOwner = useCallback((ownerId: string | null) => {
     wishlistOwnerRef.current = ownerId;
@@ -369,10 +402,73 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setHydrated(true);
   }, []);
 
+  const syncServerCartOnSignIn = useCallback(async (userId: string) => {
+    const sessionKey = userId || "__signed_in__";
+    if (cartSyncedForUserRef.current === sessionKey) {
+      cartSyncReadyRef.current = true;
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/cart");
+      if (!res.ok) {
+        cartSyncedForUserRef.current = sessionKey;
+        cartSyncReadyRef.current = true;
+        return;
+      }
+
+      const data = await res.json();
+      const rawServerItems =
+        data?.items ?? data?.cart?.items ?? data?.bag ?? [];
+      const serverItems = parseServerCartItems(rawServerItems);
+      const localItems = bagRef.current;
+
+      if (localItems.length === 0 && serverItems.length > 0) {
+        suppressNextCartSyncRef.current = true;
+        setBag(serverItems);
+        bagRef.current = serverItems;
+      } else if (localItems.length > 0) {
+        const mergedMap = new Map<string, BagItem>();
+        for (const item of localItems) {
+          mergedMap.set(bagItemKey(item), item);
+        }
+        let addedFromServer = false;
+        for (const serverItem of serverItems) {
+          const key = bagItemKey(serverItem);
+          if (!mergedMap.has(key)) {
+            mergedMap.set(key, serverItem);
+            addedFromServer = true;
+          }
+        }
+        const mergedBag = Array.from(mergedMap.values());
+        if (addedFromServer) {
+          suppressNextCartSyncRef.current = true;
+          setBag(mergedBag);
+          bagRef.current = mergedBag;
+        }
+        void fetch("/api/cart", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: serializeBagForServer(mergedBag) }),
+        }).catch(() => {
+          // Fail silently on network errors
+        });
+      }
+
+      cartSyncedForUserRef.current = sessionKey;
+      cartSyncReadyRef.current = true;
+    } catch {
+      // Fail silently on network errors so local cart UX is never blocked
+      cartSyncReadyRef.current = true;
+    }
+  }, []);
+
   const refreshAuthAndSyncWishlist = useCallback(
     async (options?: { signedOut?: boolean }) => {
       if (options?.signedOut) {
         setIsSignedIn(false);
+        cartSyncedForUserRef.current = null;
+        cartSyncReadyRef.current = false;
         clearLocalWishlist();
         return;
       }
@@ -382,6 +478,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const meData = meRes.ok ? await meRes.json() : null;
         if (!meData?.user) {
           setIsSignedIn(false);
+          cartSyncedForUserRef.current = null;
+          cartSyncReadyRef.current = false;
           // A previous account's wishlist is still cached (e.g. signed out via
           // Clerk's UserButton) - don't leak it to the guest session.
           if (wishlistOwnerRef.current) clearLocalWishlist();
@@ -391,6 +489,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setIsSignedIn(true);
 
         const userId = String(meData.user.id || "");
+        void syncServerCartOnSignIn(userId);
         const cachedOwner = wishlistOwnerRef.current;
         if (cachedOwner && cachedOwner !== userId) {
           // Cached list belongs to a different account - discard, never merge.
@@ -438,7 +537,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setIsSignedIn(false);
       }
     },
-    [clearLocalWishlist, setWishlistOwner]
+    [clearLocalWishlist, setWishlistOwner, syncServerCartOnSignIn]
   );
 
   useEffect(() => {
@@ -454,6 +553,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
   }, [bag, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated || !isSignedIn || !cartSyncReadyRef.current) return;
+    if (suppressNextCartSyncRef.current) {
+      suppressNextCartSyncRef.current = false;
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      void fetch("/api/cart", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: serializeBagForServer(bag) }),
+      }).catch(() => {
+        // Fail silently on network errors so local cart UX is never blocked
+      });
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [bag, hydrated, isSignedIn]);
 
   useEffect(() => {
     if (!hydrated) return;

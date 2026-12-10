@@ -16,6 +16,8 @@ import {
   Check,
   Share2,
   Link2,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { formatGHS } from "@/lib/currency";
 import { safeFetchJson } from "@/lib/http";
@@ -37,13 +39,34 @@ const COLORWAY_PRESETS = [
   { colorName: "Warm Stone", colorHex: "#C4B7A6" },
 ];
 
-type ImageSlotKey = "speaker" | "side" | "top";
+type ImageSlotKey = "speaker" | "side" | "top" | "onFoot";
+type ColorwayImageSlot = "speaker" | "side" | "top";
+
+interface VariantImages {
+  speaker?: string;
+  side?: string;
+  top?: string;
+  onFoot?: string;
+}
+
+type AdminProduct = Omit<SerializedProduct, "images" | "variants"> & {
+  images: SerializedProduct["images"] & { onFoot?: string };
+  variants: (SerializedProduct["variants"][number] & {
+    images?: VariantImages;
+  })[];
+};
 
 interface ColorwayDraft {
   id: string;
   colorName: string;
   colorHex: string;
   sizeStocks: Record<string, string>;
+  customPhotosOpen: boolean;
+  images: {
+    speaker: string;
+    side: string;
+    top: string;
+  };
 }
 
 function makeColorwayDraft(
@@ -58,6 +81,12 @@ function makeColorwayDraft(
     sizeStocks:
       overrides?.sizeStocks ??
       Object.fromEntries(DEFAULT_SIZES.map((s) => [s, "5"])),
+    customPhotosOpen: overrides?.customPhotosOpen ?? false,
+    images: {
+      speaker: overrides?.images?.speaker ?? "",
+      side: overrides?.images?.side ?? "",
+      top: overrides?.images?.top ?? "",
+    },
   };
 }
 
@@ -101,7 +130,7 @@ function isAllowedPreviewImageSrc(value: string): boolean {
   }
 }
 
-function computeNextProductCode(products: SerializedProduct[]): string {
+function computeNextProductCode(products: AdminProduct[]): string {
   let maxNumber = 0;
   for (const item of products) {
     const match = /^SLD-(\d+)$/i.exec((item.productCode || "").trim());
@@ -142,7 +171,7 @@ function buildWhatsAppShareUrl(params: {
 }
 
 export default function AdminProductsPage() {
-  const [products, setProducts] = useState<SerializedProduct[]>([]);
+  const [products, setProducts] = useState<AdminProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
@@ -157,10 +186,16 @@ export default function AdminProductsPage() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploadingSlot, setUploadingSlot] = useState<ImageSlotKey | null>(null);
-  const [urlOpenSlots, setUrlOpenSlots] = useState<Record<ImageSlotKey, boolean>>({
+  const [uploadingColorwayKey, setUploadingColorwayKey] = useState<
+    string | null
+  >(null);
+  const [urlOpenSlots, setUrlOpenSlots] = useState<
+    Record<ImageSlotKey, boolean>
+  >({
     speaker: false,
     side: false,
     top: false,
+    onFoot: false,
   });
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
   const [confirmDeleteSlug, setConfirmDeleteSlug] = useState<string | null>(
@@ -179,6 +214,7 @@ export default function AdminProductsPage() {
   const [speakerImg, setSpeakerImg] = useState(DEFAULT_SPEAKER_IMG);
   const [sideImg, setSideImg] = useState(DEFAULT_SIDE_IMG);
   const [topImg, setTopImg] = useState(DEFAULT_TOP_IMG);
+  const [onFootImg, setOnFootImg] = useState("");
   const [colorways, setColorways] = useState<ColorwayDraft[]>(() => [
     makeColorwayDraft(0),
   ]);
@@ -190,7 +226,7 @@ export default function AdminProductsPage() {
     if (!options?.silent) setLoading(true);
     setError("");
     const result = await safeFetchJson<{
-      products?: SerializedProduct[];
+      products?: AdminProduct[];
       error?: string;
     }>("/api/products");
     if (!result.ok) {
@@ -241,7 +277,8 @@ export default function AdminProductsPage() {
     setSpeakerImg(DEFAULT_SPEAKER_IMG);
     setSideImg(DEFAULT_SIDE_IMG);
     setTopImg(DEFAULT_TOP_IMG);
-    setUrlOpenSlots({ speaker: false, side: false, top: false });
+    setOnFootImg("");
+    setUrlOpenSlots({ speaker: false, side: false, top: false, onFoot: false });
     setColorways([makeColorwayDraft(0)]);
     setIsNewArrival(true);
     setIsBestSeller(false);
@@ -260,7 +297,7 @@ export default function AdminProductsPage() {
     setFormOpen(true);
   }
 
-  function populateEdit(p: SerializedProduct) {
+  function populateEdit(p: AdminProduct) {
     setEditingSlug(p.slug);
     setProductCode(p.productCode);
     setName(p.name);
@@ -272,7 +309,8 @@ export default function AdminProductsPage() {
     setSpeakerImg(p.images.speaker);
     setSideImg(p.images.side);
     setTopImg(p.images.top);
-    setUrlOpenSlots({ speaker: false, side: false, top: false });
+    setOnFootImg(p.images.onFoot || "");
+    setUrlOpenSlots({ speaker: false, side: false, top: false, onFoot: false });
 
     const mappedColorways: ColorwayDraft[] =
       p.variants.length > 0
@@ -284,10 +322,22 @@ export default function AdminProductsPage() {
             for (const s of v.sizes) {
               stockMap[s.size] = String(Math.max(0, s.stock));
             }
+            const customSpeaker = (v.images?.speaker || "").trim();
+            const customSide = (v.images?.side || "").trim();
+            const customTop = (v.images?.top || "").trim();
+            const hasCustomPhotos = Boolean(
+              customSpeaker || customSide || customTop
+            );
             return makeColorwayDraft(idx, {
               colorName: v.colorName,
               colorHex: v.colorHex,
               sizeStocks: stockMap,
+              customPhotosOpen: hasCustomPhotos,
+              images: {
+                speaker: customSpeaker,
+                side: customSide,
+                top: customTop,
+              },
             });
           })
         : [makeColorwayDraft(0)];
@@ -362,12 +412,66 @@ export default function AdminProductsPage() {
     );
   }
 
+  function toggleColorwayCustomPhotos(id: string) {
+    setColorways((prev) =>
+      prev.map((cw) =>
+        cw.id === id ? { ...cw, customPhotosOpen: !cw.customPhotosOpen } : cw
+      )
+    );
+  }
+
+  function updateColorwayImage(
+    id: string,
+    slot: ColorwayImageSlot,
+    value: string
+  ) {
+    setColorways((prev) =>
+      prev.map((cw) =>
+        cw.id === id
+          ? {
+              ...cw,
+              images: {
+                ...cw.images,
+                [slot]: value,
+              },
+            }
+          : cw
+      )
+    );
+  }
+
+  async function handleColorwayImageUpload(
+    id: string,
+    slot: ColorwayImageSlot,
+    file: File
+  ) {
+    if (uploadingSlot || uploadingColorwayKey) return;
+    const uploadKey = `${id}:${slot}`;
+    setError("");
+    setUploadingColorwayKey(uploadKey);
+    setMessage("Uploading colorway photo...");
+    const formData = new FormData();
+    formData.append("file", file);
+    const result = await safeFetchJson<{ url?: string; error?: string }>(
+      "/api/upload",
+      { method: "POST", body: formData }
+    );
+    if (!result.ok || !result.data?.url) {
+      setMessage("");
+      setError(result.error || "Upload failed.");
+    } else {
+      updateColorwayImage(id, slot, result.data.url);
+      setMessage("Colorway photo uploaded.");
+    }
+    setUploadingColorwayKey(null);
+  }
+
   async function handleUpload(
     slotKey: ImageSlotKey,
     file: File,
     setter: React.Dispatch<React.SetStateAction<string>>
   ) {
-    if (uploadingSlot) return;
+    if (uploadingSlot || uploadingColorwayKey) return;
     setError("");
     setUploadingSlot(slotKey);
     setMessage("Uploading portrait image...");
@@ -389,7 +493,7 @@ export default function AdminProductsPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (saving || uploadingSlot) return;
+    if (saving || uploadingSlot || uploadingColorwayKey) return;
 
     const parsedPrice = Number.parseFloat(priceGHSDraft);
     if (Number.isNaN(parsedPrice) || parsedPrice < 50) {
@@ -419,20 +523,60 @@ export default function AdminProductsPage() {
       }
     }
 
+    const trimmedOnFoot = onFootImg.trim();
+    if (trimmedOnFoot && !isAllowedPreviewImageSrc(trimmedOnFoot)) {
+      setError(`On-foot lifestyle: ${ALLOWED_IMAGE_URL_ERROR}`);
+      return;
+    }
+
+    for (const cw of colorways) {
+      const cwLabel = cw.colorName.trim() || "Colorway";
+      const customEntries: { label: string; value: string }[] = [
+        { label: "Front view", value: cw.images.speaker.trim() },
+        { label: "Side view", value: cw.images.side.trim() },
+        { label: "Top view", value: cw.images.top.trim() },
+      ];
+      for (const entry of customEntries) {
+        if (entry.value && !isAllowedPreviewImageSrc(entry.value)) {
+          setError(`${cwLabel} (${entry.label}): ${ALLOWED_IMAGE_URL_ERROR}`);
+          return;
+        }
+      }
+    }
+
     const cleanedVariants = colorways
-      .map((cw) => ({
-        colorName: cw.colorName.trim(),
-        colorHex: cw.colorHex.trim() || "#6F4E37",
-        sizes: Object.entries(cw.sizeStocks)
-          .map(([size, stockStr]) => {
-            const parsedStock = Number.parseInt(stockStr, 10);
-            return {
-              size: size.trim(),
-              stock: Number.isNaN(parsedStock) ? 0 : Math.max(0, parsedStock),
-            };
-          })
-          .filter((s) => s.size.length > 0),
-      }))
+      .map((cw) => {
+        const customSpeaker = cw.images.speaker.trim();
+        const customSide = cw.images.side.trim();
+        const customTop = cw.images.top.trim();
+        const hasCustomImages = Boolean(
+          customSpeaker || customSide || customTop
+        );
+        return {
+          colorName: cw.colorName.trim(),
+          colorHex: cw.colorHex.trim() || "#6F4E37",
+          sizes: Object.entries(cw.sizeStocks)
+            .map(([size, stockStr]) => {
+              const parsedStock = Number.parseInt(stockStr, 10);
+              return {
+                size: size.trim(),
+                stock: Number.isNaN(parsedStock)
+                  ? 0
+                  : Math.max(0, parsedStock),
+              };
+            })
+            .filter((s) => s.size.length > 0),
+          ...(hasCustomImages
+            ? {
+                images: {
+                  ...(customSpeaker ? { speaker: customSpeaker } : {}),
+                  ...(customSide ? { side: customSide } : {}),
+                  ...(customTop ? { top: customTop } : {}),
+                },
+              }
+            : {}),
+        };
+      })
       .filter((v) => v.colorName.length > 0);
 
     if (cleanedVariants.length === 0) {
@@ -491,6 +635,11 @@ export default function AdminProductsPage() {
         speaker: speakerImg.trim(),
         side: sideImg.trim(),
         top: topImg.trim(),
+        ...(trimmedOnFoot
+          ? { onFoot: trimmedOnFoot }
+          : editingSlug
+            ? { onFoot: "" }
+            : {}),
       },
       variants: cleanedVariants,
       flags: { isNewArrival, isBestSeller, isFeatured },
@@ -565,6 +714,7 @@ export default function AdminProductsPage() {
     label: string;
     value: string;
     setter: React.Dispatch<React.SetStateAction<string>>;
+    optional?: boolean;
   }[] = [
     {
       key: "speaker",
@@ -583,6 +733,13 @@ export default function AdminProductsPage() {
       label: "Top view (3:4)",
       value: topImg,
       setter: setTopImg,
+    },
+    {
+      key: "onFoot",
+      label: "On-foot lifestyle (3:4)",
+      value: onFootImg,
+      setter: setOnFootImg,
+      optional: true,
     },
   ];
 
@@ -909,7 +1066,7 @@ export default function AdminProductsPage() {
           </div>
 
           {/* 3:4 Portrait Image Inputs — Tap-to-Upload Frame First, Quiet Paste URL Toggle */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {imageSlots.map((slot) => {
               const inputId = `product-img-${slot.key}`;
               const isUploading = uploadingSlot === slot.key;
@@ -923,22 +1080,38 @@ export default function AdminProductsPage() {
                   className="flex min-w-0 flex-col gap-2.5 rounded-[4px] border border-hairline bg-alabaster/50 p-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-espresso">
+                    <span className="truncate text-xs font-medium text-espresso">
                       {slot.label}
+                      {slot.optional && (
+                        <span className="ml-1 font-normal text-ink-muted">
+                          (optional)
+                        </span>
+                      )}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setUrlOpenSlots((prev) => ({
-                          ...prev,
-                          [slot.key]: !prev[slot.key],
-                        }))
-                      }
-                      className={`inline-flex min-h-8 items-center gap-1 rounded-[4px] px-1.5 text-[11px] text-ink-muted hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
-                    >
-                      <Link2 size={16} strokeWidth={1.5} />
-                      <span>{isUrlOpen ? "Hide URL" : "Paste URL"}</span>
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {slot.optional && slot.value.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => slot.setter("")}
+                          className={`inline-flex min-h-8 items-center rounded-[4px] px-1.5 text-[11px] text-ink-muted hover:text-red-700 transition-colors duration-150 ${FOCUS_RING}`}
+                        >
+                          Clear
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setUrlOpenSlots((prev) => ({
+                            ...prev,
+                            [slot.key]: !prev[slot.key],
+                          }))
+                        }
+                        className={`inline-flex min-h-8 items-center gap-1 rounded-[4px] px-1.5 text-[11px] text-ink-muted hover:text-espresso transition-colors duration-150 ${FOCUS_RING}`}
+                      >
+                        <Link2 size={16} strokeWidth={1.5} />
+                        <span>{isUrlOpen ? "Hide URL" : "Paste URL"}</span>
+                      </button>
+                    </div>
                   </div>
 
                   <label
@@ -946,7 +1119,7 @@ export default function AdminProductsPage() {
                       hasInvalidUrl
                         ? "border-red-400"
                         : "border-hairline hover:border-coffee"
-                    } ${uploadingSlot ? "cursor-not-allowed opacity-70" : "cursor-pointer"}`}
+                    } ${uploadingSlot || uploadingColorwayKey ? "cursor-not-allowed opacity-70" : "cursor-pointer"}`}
                   >
                     {canPreview ? (
                       <Image
@@ -959,7 +1132,11 @@ export default function AdminProductsPage() {
                     ) : (
                       <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-3 text-center text-xs text-ink-muted">
                         <Upload size={18} strokeWidth={1.5} />
-                        <span>Tap to upload 3:4 photo</span>
+                        <span>
+                          {slot.optional
+                            ? "Optional on-foot 3:4 photo"
+                            : "Tap to upload 3:4 photo"}
+                        </span>
                       </div>
                     )}
 
@@ -989,7 +1166,7 @@ export default function AdminProductsPage() {
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
-                      disabled={Boolean(uploadingSlot)}
+                      disabled={Boolean(uploadingSlot || uploadingColorwayKey)}
                       className="sr-only"
                       onChange={(e) => {
                         const f = e.target.files?.[0];
@@ -1010,7 +1187,7 @@ export default function AdminProductsPage() {
                       <input
                         id={inputId}
                         type="text"
-                        required
+                        required={!slot.optional}
                         value={slot.value}
                         onChange={(e) => slot.setter(e.target.value)}
                         placeholder="https://res.cloudinary.com/... or /images/..."
@@ -1188,6 +1365,154 @@ export default function AdminProductsPage() {
                       })}
                     </div>
                   </div>
+
+                  {/* Collapsible Optional Per-Colorway Photos */}
+                  <div className="border-t border-hairline pt-3">
+                    {(() => {
+                      const customCount = [
+                        cw.images.speaker,
+                        cw.images.side,
+                        cw.images.top,
+                      ].filter((u) => u.trim().length > 0).length;
+                      const customSlots: {
+                        key: ColorwayImageSlot;
+                        label: string;
+                      }[] = [
+                        { key: "speaker", label: "Front view URL" },
+                        { key: "side", label: "Side view URL" },
+                        { key: "top", label: "Top view URL" },
+                      ];
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => toggleColorwayCustomPhotos(cw.id)}
+                            aria-expanded={cw.customPhotosOpen}
+                            className={`flex w-full items-center justify-between gap-2 rounded-[4px] py-1.5 text-left text-xs text-espresso hover:text-coffee transition-colors duration-150 ${FOCUS_RING}`}
+                          >
+                            <span className="flex flex-wrap items-center gap-2 font-medium">
+                              <span>Custom photos for this colorway</span>
+                              <span className="text-[11px] font-normal text-ink-muted tabular-nums">
+                                {customCount > 0
+                                  ? `${customCount} set`
+                                  : "Optional — blank inherits main photos"}
+                              </span>
+                            </span>
+                            {cw.customPhotosOpen ? (
+                              <ChevronUp
+                                size={16}
+                                strokeWidth={1.5}
+                                className="shrink-0 text-ink-muted"
+                              />
+                            ) : (
+                              <ChevronDown
+                                size={16}
+                                strokeWidth={1.5}
+                                className="shrink-0 text-ink-muted"
+                              />
+                            )}
+                          </button>
+
+                          {cw.customPhotosOpen && (
+                            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                              {customSlots.map((slot) => {
+                                const val = cw.images[slot.key];
+                                const trimmedVal = val.trim();
+                                const isInvalid =
+                                  Boolean(trimmedVal) &&
+                                  !isAllowedPreviewImageSrc(trimmedVal);
+                                const uploadKey = `${cw.id}:${slot.key}`;
+                                const isUploadingThis =
+                                  uploadingColorwayKey === uploadKey;
+                                const inputId = `cw-${cw.id}-img-${slot.key}`;
+
+                                return (
+                                  <div
+                                    key={slot.key}
+                                    className="space-y-1.5 rounded-[4px] border border-hairline bg-studio p-2.5"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <label
+                                        htmlFor={inputId}
+                                        className="text-[11px] font-medium text-espresso"
+                                      >
+                                        {slot.label}
+                                      </label>
+                                      <label
+                                        className={`inline-flex cursor-pointer items-center gap-1 text-[11px] text-coffee hover:text-espresso ${
+                                          uploadingSlot || uploadingColorwayKey
+                                            ? "pointer-events-none opacity-60"
+                                            : ""
+                                        }`}
+                                      >
+                                        {isUploadingThis ? (
+                                          <Loader2
+                                            size={16}
+                                            strokeWidth={1.5}
+                                            className="animate-spin"
+                                          />
+                                        ) : (
+                                          <Upload size={16} strokeWidth={1.5} />
+                                        )}
+                                        <span>
+                                          {isUploadingThis
+                                            ? "Uploading..."
+                                            : "Upload"}
+                                        </span>
+                                        <input
+                                          type="file"
+                                          accept="image/jpeg,image/png,image/webp"
+                                          disabled={Boolean(
+                                            uploadingSlot ||
+                                              uploadingColorwayKey
+                                          )}
+                                          className="sr-only"
+                                          onChange={(e) => {
+                                            const f = e.target.files?.[0];
+                                            if (f) {
+                                              handleColorwayImageUpload(
+                                                cw.id,
+                                                slot.key,
+                                                f
+                                              );
+                                            }
+                                            e.target.value = "";
+                                          }}
+                                        />
+                                      </label>
+                                    </div>
+                                    <input
+                                      id={inputId}
+                                      type="text"
+                                      value={val}
+                                      onChange={(e) =>
+                                        updateColorwayImage(
+                                          cw.id,
+                                          slot.key,
+                                          e.target.value
+                                        )
+                                      }
+                                      placeholder="Inherit main photo"
+                                      className={`h-10 w-full min-w-0 rounded-[4px] border bg-alabaster px-2.5 text-xs text-espresso focus:border-espresso lg:h-9 ${FOCUS_RING} ${
+                                        isInvalid
+                                          ? "border-red-400"
+                                          : "border-hairline"
+                                      }`}
+                                    />
+                                    {isInvalid && (
+                                      <p className="text-[11px] text-red-700">
+                                        Use a Cloudinary URL or /images/... path.
+                                      </p>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
                 </div>
               ))}
             </div>
@@ -1238,7 +1563,7 @@ export default function AdminProductsPage() {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <button
               type="submit"
-              disabled={saving || Boolean(uploadingSlot)}
+              disabled={saving || Boolean(uploadingSlot || uploadingColorwayKey)}
               className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-[4px] bg-espresso px-5 text-xs font-medium text-alabaster hover:bg-coffee transition-colors duration-150 disabled:opacity-60 sm:w-auto lg:h-9 ${FOCUS_RING}`}
             >
               <Plus size={16} strokeWidth={1.5} />

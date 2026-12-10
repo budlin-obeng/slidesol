@@ -11,8 +11,20 @@ import type { SerializedProduct } from "@/lib/catalog-service";
 const FALLBACK_PRODUCT_IMAGE = "/images/products/sld-001-speaker.jpg";
 
 export function ProductCard({ product }: { product: SerializedProduct }) {
-  const { currency, isWishlisted, toggleWishlist, openQuickAdd } = useStore();
+  const { currency, isWishlisted, toggleWishlist, openQuickAdd, footProfile } =
+    useStore();
   const saved = isWishlisted(product._id);
+
+  const savedEu = footProfile?.recommendedEu?.trim() || "";
+  const inStockInSavedEu = Boolean(
+    savedEu &&
+      product.variants.some((v) =>
+        v.sizes.some(
+          (s) =>
+            s.size.trim().toLowerCase() === savedEu.toLowerCase() && s.stock > 0
+        )
+      )
+  );
 
   const [failedSpeakerSrc, setFailedSpeakerSrc] = useState<string | null>(null);
   const [failedSideSrc, setFailedSideSrc] = useState<string | null>(null);
@@ -140,6 +152,12 @@ export function ProductCard({ product }: { product: SerializedProduct }) {
             </div>
           )}
         </div>
+
+        {inStockInSavedEu && (
+          <p className="text-[11px] text-coffee tabular-nums">
+            In stock in EU {savedEu}
+          </p>
+        )}
 
         <div className="pt-2">
           {totalStock === 0 ? (

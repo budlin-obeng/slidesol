@@ -55,6 +55,44 @@ const imageUrlSchema = z
     ALLOWED_IMAGE_URL_ERROR
   );
 
+const optionalImageUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(
+    (val) => isAllowedProductImageUrl(val, { allowEmpty: true }),
+    ALLOWED_IMAGE_URL_ERROR
+  );
+
+const variantImagesSchema = z
+  .object({
+    speaker: optionalImageUrlSchema.optional(),
+    side: optionalImageUrlSchema.optional(),
+    top: optionalImageUrlSchema.optional(),
+    onFoot: optionalImageUrlSchema.optional(),
+  })
+  .optional();
+
+function cleanOptionalImages(images?: {
+  speaker?: string;
+  side?: string;
+  top?: string;
+  onFoot?: string;
+}) {
+  if (!images) return undefined;
+  const cleaned: {
+    speaker?: string;
+    side?: string;
+    top?: string;
+    onFoot?: string;
+  } = {};
+  if (images.speaker && images.speaker.trim()) cleaned.speaker = images.speaker.trim();
+  if (images.side && images.side.trim()) cleaned.side = images.side.trim();
+  if (images.top && images.top.trim()) cleaned.top = images.top.trim();
+  if (images.onFoot && images.onFoot.trim()) cleaned.onFoot = images.onFoot.trim();
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
 const variantSchema = z.object({
   colorName: z.string().trim().min(1, "Color name is required.").max(60),
   colorHex: z
@@ -82,6 +120,7 @@ const variantSchema = z.object({
       },
       "Duplicate size entries are not allowed within the same colorway."
     ),
+  images: variantImagesSchema,
 });
 
 const stockUpdateSchema = z
@@ -131,6 +170,7 @@ const patchProductSchema = z
         speaker: imageUrlSchema,
         side: imageUrlSchema,
         top: imageUrlSchema,
+        onFoot: optionalImageUrlSchema.optional(),
       })
       .optional(),
     variants: z
@@ -251,6 +291,29 @@ export async function PATCH(
     }
     if (typeof rest.slug === "string") {
       updateSet.slug = rest.slug.toLowerCase();
+    }
+    if (rest.images) {
+      const cleanedOnFoot = rest.images.onFoot?.trim() || "";
+      updateSet.images = {
+        speaker: rest.images.speaker,
+        side: rest.images.side,
+        top: rest.images.top,
+        ...(cleanedOnFoot ? { onFoot: cleanedOnFoot } : {}),
+      };
+    }
+    if (rest.variants) {
+      updateSet.variants = rest.variants.map((variant) => {
+        const variantImages = cleanOptionalImages(variant.images);
+        return {
+          colorName: variant.colorName.trim(),
+          colorHex: variant.colorHex.trim(),
+          sizes: variant.sizes.map((s) => ({
+            size: s.size.trim(),
+            stock: Math.max(0, Math.floor(s.stock)),
+          })),
+          ...(variantImages ? { images: variantImages } : {}),
+        };
+      });
     }
 
     if (!stockUpdate && Object.keys(updateSet).length === 0) {
