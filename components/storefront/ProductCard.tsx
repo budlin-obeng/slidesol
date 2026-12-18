@@ -48,7 +48,7 @@ export function ProductCard({ product }: { product: SerializedProduct }) {
   const canCrossfade = hasHovered && sideSrc !== speakerSrc;
 
   return (
-    <article className="group flex min-w-0 flex-col">
+    <article className="group flex h-full min-w-0 flex-col">
       {/* Studio 3:4 Plate — Pure #FFFFFF surface, stationary frame, subtle crossfade */}
       <div
         onPointerEnter={(e) => {
@@ -63,7 +63,7 @@ export function ProductCard({ product }: { product: SerializedProduct }) {
             src={speakerSrc}
             alt={product.name}
             fill
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+            sizes="(max-width: 1024px) 50vw, 33vw"
             onError={() => {
               if (product.images.speaker) {
                 setFailedSpeakerSrc(product.images.speaker);
@@ -80,7 +80,7 @@ export function ProductCard({ product }: { product: SerializedProduct }) {
               src={sideSrc}
               alt={`${product.name} side view`}
               fill
-              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+              sizes="(max-width: 1024px) 50vw, 33vw"
               onError={() => {
                 if (product.images.side) {
                   setFailedSideSrc(product.images.side);
@@ -101,7 +101,7 @@ export function ProductCard({ product }: { product: SerializedProduct }) {
               ? `Remove ${product.name} from wishlist`
               : `Save ${product.name} to wishlist`
           }
-          className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center bg-transparent text-espresso hover:opacity-70 transition-opacity duration-150"
+          className="absolute right-0.5 top-0.5 sm:right-2 sm:top-2 flex h-11 w-11 items-center justify-center bg-transparent text-espresso hover:opacity-70 transition-opacity duration-150"
         >
           <Heart
             size={16}
@@ -111,27 +111,27 @@ export function ProductCard({ product }: { product: SerializedProduct }) {
         </button>
 
         {totalStock === 0 && (
-          <span className="absolute left-3 top-3 bg-alabaster/90 px-2.5 py-1 text-xs font-medium text-ink-secondary">
+          <span className="absolute left-2 top-2 sm:left-3 sm:top-3 bg-alabaster/90 px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] sm:text-xs font-medium text-ink-secondary">
             Sold out
           </span>
         )}
       </div>
 
       {/* Clean, Airy Product Details */}
-      <div className="mt-4 space-y-1.5 border-t border-hairline pt-3 min-w-0">
-        <p className="text-[11px] uppercase tracking-[0.12em] text-ink-muted tabular-nums">
+      <div className="mt-2.5 sm:mt-4 flex flex-1 flex-col space-y-1 sm:space-y-1.5 border-t border-hairline pt-2 sm:pt-3 min-w-0">
+        <p className="truncate text-[10px] sm:text-[11px] uppercase tracking-[0.1em] sm:tracking-[0.12em] text-ink-muted tabular-nums">
           {product.productCode}
         </p>
 
         <Link
           href={`/product/${product.slug}`}
-          className="block truncate text-sm font-medium leading-snug text-espresso hover:text-coffee transition-colors duration-150 sm:text-base"
+          className="block line-clamp-2 sm:truncate text-[13px] font-medium leading-snug text-espresso hover:text-coffee transition-colors duration-150 sm:text-base"
         >
           {product.name}
         </Link>
 
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm font-normal text-ink-secondary tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:gap-3">
+          <span className="text-[13px] sm:text-sm font-normal text-ink-secondary tabular-nums whitespace-nowrap">
             {formatMoney(product.priceGHS, currency)}
           </span>
 
@@ -139,9 +139,9 @@ export function ProductCard({ product }: { product: SerializedProduct }) {
             <div
               role="group"
               aria-label="Colors"
-              className="flex shrink-0 items-center gap-1.5"
+              className="flex shrink-0 items-center gap-1 sm:gap-1.5"
             >
-              {product.variants.map((variant) => (
+              {product.variants.slice(0, 5).map((variant) => (
                 <span
                   key={variant.colorName}
                   title={variant.colorName}
@@ -154,17 +154,17 @@ export function ProductCard({ product }: { product: SerializedProduct }) {
         </div>
 
         {inStockInSavedEu && (
-          <p className="text-[11px] text-coffee tabular-nums">
+          <p className="truncate text-[10px] sm:text-[11px] text-coffee tabular-nums">
             In stock in EU {savedEu}
           </p>
         )}
 
-        <div className="pt-2">
+        <div className="mt-auto pt-2">
           {totalStock === 0 ? (
             <button
               type="button"
               disabled
-              className="flex min-h-[38px] w-full items-center justify-center border border-hairline bg-alabaster px-3 text-[12px] font-medium text-ink-muted opacity-60 cursor-not-allowed"
+              className="flex min-h-[44px] sm:min-h-[38px] w-full items-center justify-center border border-hairline bg-alabaster px-2 sm:px-3 text-xs font-medium text-ink-muted opacity-60 cursor-not-allowed"
             >
               Sold out
             </button>
@@ -172,7 +172,7 @@ export function ProductCard({ product }: { product: SerializedProduct }) {
             <button
               type="button"
               onClick={() => openQuickAdd(product)}
-              className="flex min-h-[38px] w-full items-center justify-center border border-hairline bg-alabaster px-3 text-[12px] font-medium text-espresso hover:border-espresso transition-colors duration-150"
+              className="flex min-h-[44px] sm:min-h-[38px] w-full items-center justify-center border border-hairline bg-alabaster px-2 sm:px-3 text-xs font-medium text-espresso hover:border-espresso active:bg-beige/40 transition-colors duration-150"
             >
               + Quick add
             </button>

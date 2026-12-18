@@ -251,17 +251,17 @@ export function StoreDrawers() {
               </div>
 
               {/* Top Utility Band: Currency Selector for Easy Diaspora Access */}
-              <div className="shrink-0 border-b border-hairline bg-beige/40 px-6 py-3.5">
-                <div className="flex items-center justify-between gap-3">
+              <div className="shrink-0 border-b border-hairline bg-beige/40 px-4 sm:px-6 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
                   <span className="text-xs text-ink-muted">Currency</span>
-                  <div className="flex items-center gap-1.5" role="group" aria-label="Currency">
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Currency">
                     {CURRENCY_LIST.map((code) => (
                       <button
                         key={code}
                         type="button"
                         aria-pressed={currency === code}
                         onClick={() => setCurrency(code as CurrencyCode)}
-                        className={`min-h-[36px] min-w-[44px] px-2 text-xs font-medium tabular-nums border transition-colors duration-150 ${
+                        className={`min-h-[44px] min-w-[44px] px-2 text-xs font-medium tabular-nums border transition-colors duration-150 ${
                           currency === code
                             ? "border-espresso bg-espresso text-alabaster"
                             : "border-hairline bg-alabaster text-espresso hover:border-espresso"
@@ -719,7 +719,7 @@ export function StoreDrawers() {
                               setQuickAddHint(false);
                             }}
                             aria-pressed={active}
-                            className={`inline-flex min-h-[40px] items-center gap-2 border px-3 text-xs font-medium transition-colors duration-150 ${
+                            className={`inline-flex min-h-[44px] items-center gap-2 border px-3 text-xs font-medium transition-colors duration-150 ${
                               active
                                 ? "border-espresso bg-studio text-espresso"
                                 : "border-hairline bg-alabaster text-ink-secondary hover:border-espresso"
@@ -744,7 +744,7 @@ export function StoreDrawers() {
                     <Link
                       href="/fit-finder"
                       onClick={closeQuickAdd}
-                      className="text-xs text-ink-muted underline underline-offset-4 hover:text-espresso"
+                      className="inline-flex min-h-[44px] items-center -my-2 text-xs text-ink-muted underline underline-offset-4 hover:text-espresso"
                     >
                       Size &amp; fit finder
                     </Link>
@@ -795,7 +795,7 @@ export function StoreDrawers() {
                 <Link
                   href={`/product/${quickAddProduct.slug}`}
                   onClick={closeQuickAdd}
-                  className="flex min-h-[40px] w-full items-center justify-center text-xs font-medium text-ink-secondary hover:text-espresso transition-colors duration-150"
+                  className="flex min-h-[44px] w-full items-center justify-center text-xs font-medium text-ink-secondary hover:text-espresso transition-colors duration-150"
                 >
                   View full details
                 </Link>

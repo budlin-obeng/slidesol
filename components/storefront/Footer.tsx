@@ -5,7 +5,7 @@ import { SITE_CONFIG } from "@/lib/site-config";
 export function Footer() {
   return (
     <footer className="border-t border-hairline bg-alabaster text-espresso print:hidden">
-      <div className="mx-auto max-w-[1440px] px-6 py-16 sm:px-8 sm:py-20 lg:px-10 lg:py-24">
+      <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-8 sm:py-20 lg:px-10 lg:py-24">
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-12">
           {/* Brand Column */}
           <div className="lg:col-span-4 space-y-4">
@@ -153,37 +153,37 @@ export function Footer() {
             <nav aria-label="Legal policies" className="flex flex-wrap items-center gap-x-5 gap-y-1">
               <Link
                 href="/legal/delivery-policy"
-                className="inline-flex min-h-[40px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
+                className="inline-flex min-h-[44px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
               >
                 Delivery
               </Link>
               <Link
                 href="/legal/returns-and-refunds"
-                className="inline-flex min-h-[40px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
+                className="inline-flex min-h-[44px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
               >
                 Returns
               </Link>
               <Link
                 href="/legal/payment-policy"
-                className="inline-flex min-h-[40px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
+                className="inline-flex min-h-[44px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
               >
                 Payments
               </Link>
               <Link
                 href="/legal/privacy-policy"
-                className="inline-flex min-h-[40px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
+                className="inline-flex min-h-[44px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
               >
                 Privacy
               </Link>
               <Link
                 href="/legal/terms-and-conditions"
-                className="inline-flex min-h-[40px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
+                className="inline-flex min-h-[44px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
               >
                 Terms
               </Link>
               <Link
                 href="/legal/cookie-policy"
-                className="inline-flex min-h-[40px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
+                className="inline-flex min-h-[44px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
               >
                 Cookies
               </Link>
@@ -195,7 +195,7 @@ export function Footer() {
               href={SITE_CONFIG.social.instagram}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[40px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
+              className="inline-flex min-h-[44px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
             >
               Instagram {SITE_CONFIG.social.instagramHandle}
             </a>
@@ -203,7 +203,7 @@ export function Footer() {
               href={SITE_CONFIG.social.tiktok}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[40px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
+              className="inline-flex min-h-[44px] items-center lg:min-h-0 lg:py-1 hover:text-espresso transition-colors duration-150"
             >
               TikTok {SITE_CONFIG.social.tiktokHandle}
             </a>

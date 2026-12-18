@@ -540,7 +540,7 @@ export function ProductDetailClient({
   const recentExcludingCurrent = recentlyViewed.filter((r) => r.slug !== product.slug);
 
   return (
-    <div className="mx-auto max-w-[1440px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
+    <div className="mx-auto max-w-[1440px] px-4 pt-20 pb-24 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
       {/* Breadcrumb */}
       <nav
         aria-label="Breadcrumb"
@@ -603,7 +603,7 @@ export function ProductDetailClient({
               type="button"
               onClick={() => openLightboxAt(mobileSlideIndex)}
               aria-label="Zoom studio photo"
-              className="absolute bottom-3 left-3 flex h-9 w-9 items-center justify-center border border-hairline bg-white/90 text-espresso hover:border-espresso transition-colors duration-150"
+              className="absolute bottom-3 left-3 flex h-11 w-11 items-center justify-center border border-hairline bg-white/90 text-espresso hover:border-espresso transition-colors duration-150"
             >
               <ZoomIn size={16} strokeWidth={1.5} />
             </button>
@@ -1102,7 +1102,7 @@ export function ProductDetailClient({
           <h2 className="font-serif text-2xl sm:text-3xl font-light text-espresso">
             Recently viewed
           </h2>
-          <div className="mt-8 grid grid-cols-2 gap-x-5 gap-y-10 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-5">
+          <div className="mt-6 sm:mt-8 grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-5">
             {recentExcludingCurrent.slice(0, 5).map((item) => (
               <Link key={item.slug} href={`/product/${item.slug}`} className="group block min-w-0">
                 <div className="relative aspect-[3/4] border border-hairline bg-studio overflow-hidden">
@@ -1133,7 +1133,7 @@ export function ProductDetailClient({
           <h2 className="font-serif text-2xl sm:text-3xl font-light text-espresso">
             You may also like
           </h2>
-          <div className="mt-8 grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 sm:gap-y-14 lg:grid-cols-4">
+          <div className="mt-6 sm:mt-8 grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-14 lg:grid-cols-4">
             {relatedProducts.slice(0, 4).map((p) => (
               <ProductCard key={p._id} product={p} />
             ))}
@@ -1395,7 +1395,7 @@ export function ProductDetailClient({
                 type="button"
                 onClick={toggleLightboxZoom}
                 aria-label={zoomScale > 1.05 ? "Reset zoom to 1x" : "Zoom in to 2x"}
-                className="inline-flex h-10 items-center gap-1.5 border border-hairline bg-white px-3 text-xs font-medium text-espresso tabular-nums hover:border-espresso transition-colors duration-150"
+                className="inline-flex h-11 items-center gap-1.5 border border-hairline bg-white px-2.5 sm:px-3 text-xs font-medium text-espresso tabular-nums hover:border-espresso transition-colors duration-150"
               >
                 {zoomScale > 1.05 ? (
                   <ZoomOut size={16} strokeWidth={1.5} />
@@ -1408,7 +1408,7 @@ export function ProductDetailClient({
                 type="button"
                 onClick={closeLightbox}
                 aria-label="Close lightbox"
-                className="inline-flex h-10 items-center gap-1.5 border border-espresso bg-white px-3.5 text-xs font-medium text-espresso hover:bg-espresso hover:text-alabaster transition-colors duration-150"
+                className="inline-flex h-11 items-center gap-1.5 border border-espresso bg-white px-2.5 sm:px-3.5 text-xs font-medium text-espresso hover:bg-espresso hover:text-alabaster transition-colors duration-150"
               >
                 <X size={16} strokeWidth={1.5} />
                 <span>Close</span>
@@ -1476,7 +1476,7 @@ export function ProductDetailClient({
           </div>
 
           {/* Bottom Angle Strip */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline px-4 py-3 sm:px-6">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6">
             <p className="text-[11px] text-ink-muted hidden sm:block">
               Tap or scroll to zoom · Drag to pan
             </p>
@@ -1490,7 +1490,7 @@ export function ProductDetailClient({
                     setLightboxIndex(idx);
                     resetLightboxZoom();
                   }}
-                  className={`h-9 border px-3 text-xs font-medium transition-colors duration-150 ${
+                  className={`h-11 sm:h-9 border px-3 text-xs font-medium transition-colors duration-150 ${
                     lightboxIndex === idx
                       ? "border-espresso bg-espresso text-alabaster"
                       : "border-hairline bg-white text-ink-secondary hover:border-espresso hover:text-espresso"
@@ -1506,7 +1506,7 @@ export function ProductDetailClient({
 
       {/* Sticky Mobile PDP Buy Bar (< 1024px) */}
       {showStickyBuyBar && !sizeGuideOpen && !lightboxOpen && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-alabaster px-6 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-alabaster px-4 sm:px-6 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
           <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4">
             <div className="min-w-0 tabular-nums">
               <p className="text-xs text-ink-muted truncate">

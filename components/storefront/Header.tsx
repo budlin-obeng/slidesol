@@ -239,7 +239,7 @@ export function Header() {
             : "bg-[#FAF8F5] text-[#1F1814] border-b border-[#D8CFC4]"
         }`}
       >
-        <div className="mx-auto grid h-full max-w-[1440px] grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 sm:px-6 lg:gap-4 lg:px-8 xl:px-10">
+        <div className="mx-auto grid h-full max-w-[1440px] grid-cols-[1fr_auto_1fr] items-center gap-1 sm:gap-2 px-4 sm:px-6 lg:gap-4 lg:px-8 xl:px-10">
           {/* Left Navigation (Mobile: Menu + Search for exact center balance) */}
           <div className="flex min-w-0 items-center justify-self-start">
             <button

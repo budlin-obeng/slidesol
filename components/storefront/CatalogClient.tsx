@@ -368,7 +368,7 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
   }
 
   return (
-    <div className="mx-auto max-w-[1440px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
+    <div className="mx-auto max-w-[1440px] px-4 pt-20 pb-16 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
       {/* Header */}
       <div className="border-b border-hairline pb-8">
         <h1 className="font-serif text-3xl font-light text-espresso sm:text-4xl lg:text-5xl">
@@ -434,7 +434,7 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
                 type="button"
                 aria-pressed={myFitOnly}
                 onClick={() => setMyFitOnly((prev) => !prev)}
-                className={`inline-flex min-h-[36px] items-center border px-3.5 text-xs font-medium tabular-nums transition-colors duration-150 ${
+                className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center border px-3.5 text-xs font-medium tabular-nums transition-colors duration-150 ${
                   myFitOnly
                     ? "border-espresso bg-espresso text-alabaster hover:bg-coffee"
                     : "border-hairline bg-alabaster text-espresso hover:border-espresso"
@@ -468,7 +468,7 @@ export function CatalogClient({ initialProducts, title, subtitle }: CatalogClien
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 sm:gap-y-14 lg:grid-cols-3">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-14 lg:grid-cols-3">
               {filtered.map((product) => (
                 <ProductCard key={product._id} product={product} />
               ))}

@@ -50,7 +50,7 @@ export function CookieConsent() {
     <div
       role="region"
       aria-label="Cookie preferences"
-      className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-[540px] border border-hairline bg-alabaster text-espresso print:hidden"
+      className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-[35] mx-auto max-w-[540px] border border-hairline bg-alabaster text-espresso shadow-sm print:hidden"
     >
       <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
         <p className="text-xs leading-relaxed text-ink-secondary">

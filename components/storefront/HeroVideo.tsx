@@ -185,7 +185,7 @@ export function HeroVideo({ hasHeroVideo = false }: { hasHeroVideo?: boolean }) 
       />
 
       {/* Simple, Uncluttered Hero Copy & Single Primary Action */}
-      <div className="relative z-10 mx-auto flex w-full max-w-[1440px] items-end px-6 pb-20 pt-28 sm:items-center sm:px-8 sm:pb-24 sm:pt-24 lg:px-10">
+      <div className="relative z-10 mx-auto flex w-full max-w-[1440px] items-end px-4 pb-20 pt-28 sm:items-center sm:px-8 sm:pb-24 sm:pt-24 lg:px-10">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={currentSlide.id}
@@ -214,7 +214,7 @@ export function HeroVideo({ hasHeroVideo = false }: { hasHeroVideo?: boolean }) 
       </div>
 
       {/* Minimalist Carousel Controls */}
-      <div className="absolute inset-x-0 bottom-4 sm:bottom-6 z-20 mx-auto flex max-w-[1440px] items-center justify-between px-6 sm:px-8 lg:px-10">
+      <div className="absolute inset-x-0 bottom-4 sm:bottom-6 z-20 mx-auto flex max-w-[1440px] items-center justify-between px-4 sm:px-8 lg:px-10">
         <div className="flex items-center -ml-2" role="tablist" aria-label="Hero slides">
           {HERO_SLIDES.map((slide, idx) => {
             const active = idx === activeIndex;

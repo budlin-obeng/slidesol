@@ -65,30 +65,32 @@ export default async function HomePage() {
       {/* 2. Available Now — Live In-Stock Products straight from MongoDB */}
       <section
         id="available-slippers"
-        className="mx-auto max-w-[1440px] px-6 py-16 sm:px-8 sm:py-24 lg:px-10"
+        className="mx-auto max-w-[1440px] px-4 py-12 sm:px-8 sm:py-24 lg:px-10"
       >
         <ScrollReveal>
-          <div className="flex flex-col gap-4 border-b border-hairline pb-6 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h2 className="font-serif text-3xl font-light text-espresso sm:text-4xl">
+          <div className="flex items-end justify-between gap-4 border-b border-hairline pb-4 sm:pb-6">
+            <div className="min-w-0">
+              <h2 className="font-serif text-2xl font-light text-espresso sm:text-4xl">
                 Available now
               </h2>
-              <p className="mt-2 text-sm text-ink-secondary">Ready to ship.</p>
+              <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm text-ink-secondary">
+                Ready to ship.
+              </p>
             </div>
 
             {products.length > 0 && (
               <Link
                 href="/collections/all"
-                className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-medium text-espresso hover:text-coffee transition-colors duration-150 self-start sm:self-auto"
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 text-xs sm:text-sm font-medium text-espresso hover:text-coffee transition-colors duration-150"
               >
                 <span>View all</span>
-                <ArrowRight size={16} strokeWidth={1.5} />
+                <ArrowRight size={15} strokeWidth={1.5} />
               </Link>
             )}
           </div>
 
           {availableProducts.length === 0 ? (
-            <div className="mt-12 border border-hairline bg-studio px-6 py-16 sm:px-10 sm:py-20 text-center">
+            <div className="mt-8 sm:mt-12 border border-hairline bg-studio px-6 py-14 sm:px-10 sm:py-20 text-center">
               <p className="font-serif text-2xl font-light text-espresso sm:text-3xl">
                 New arrivals coming soon.
               </p>
@@ -97,7 +99,7 @@ export default async function HomePage() {
               </p>
             </div>
           ) : (
-            <div className="mt-10 sm:mt-12 grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 sm:gap-y-14 lg:grid-cols-3">
+            <div className="mt-6 sm:mt-12 grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-14 lg:grid-cols-3">
               {availableProducts.map((product) => (
                 <ProductCard key={product._id} product={product} />
               ))}
@@ -109,15 +111,15 @@ export default async function HomePage() {
       {/* 3. Shop by Category — Only rendered when live DB products exist */}
       {liveCategories.length > 0 && (
         <section className="border-t border-hairline bg-studio">
-          <div className="mx-auto max-w-[1440px] px-6 py-16 sm:px-8 sm:py-24 lg:px-10">
+          <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-8 sm:py-24 lg:px-10">
             <ScrollReveal>
-              <div className="border-b border-hairline pb-6">
-                <h2 className="font-serif text-3xl font-light text-espresso sm:text-4xl">
+              <div className="border-b border-hairline pb-4 sm:pb-6">
+                <h2 className="font-serif text-2xl font-light text-espresso sm:text-4xl">
                   Shop by category
                 </h2>
               </div>
 
-              <div className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="mt-6 sm:mt-10 grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3">
                 {liveCategories.map((cat) => (
                   <Link
                     key={cat.name}
@@ -129,21 +131,21 @@ export default async function HomePage() {
                         src={cat.image}
                         alt={cat.imageAlt}
                         fill
-                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                        sizes="(max-width: 1024px) 50vw, 33vw"
                         className="object-cover transition-transform duration-500 ease-editorial group-hover:scale-[1.03]"
                       />
                     </div>
-                    <div className="flex items-center justify-between gap-4 px-6 py-6 sm:px-7">
-                      <div>
-                        <h3 className="font-serif text-2xl font-normal text-espresso group-hover:text-coffee transition-colors duration-150 sm:text-3xl">
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-3.5 sm:gap-4 sm:px-7 sm:py-6">
+                      <div className="min-w-0">
+                        <h3 className="font-serif text-lg font-normal text-espresso group-hover:text-coffee transition-colors duration-150 sm:text-3xl truncate">
                           {cat.name}
                         </h3>
-                        <p className="mt-1.5 text-xs text-ink-muted tabular-nums">
+                        <p className="mt-1 sm:mt-1.5 text-[11px] sm:text-xs text-ink-muted tabular-nums">
                           {cat.count} {cat.count === 1 ? "pair" : "pairs"} available
                         </p>
                       </div>
                       <ArrowRight
-                        size={18}
+                        size={16}
                         strokeWidth={1.5}
                         className="shrink-0 text-ink-muted group-hover:text-espresso transition-colors duration-150"
                       />
@@ -158,7 +160,7 @@ export default async function HomePage() {
 
       {/* 4. Simple Brand Note */}
       <section className="border-t border-hairline bg-alabaster">
-        <div className="mx-auto max-w-[1440px] px-6 py-16 sm:px-8 sm:py-24 lg:px-10">
+        <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-8 sm:py-24 lg:px-10">
           <ScrollReveal>
             <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center lg:gap-14">
               <div className="relative aspect-[3/4] border border-hairline bg-beige lg:col-span-5">

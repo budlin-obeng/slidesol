@@ -36,7 +36,7 @@ export function NewsletterSection() {
 
   return (
     <section className="border-t border-hairline bg-[#F3ECE4] text-espresso">
-      <div className="mx-auto max-w-[1440px] px-6 py-16 sm:px-8 sm:py-24 lg:px-10">
+      <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-8 sm:py-24 lg:px-10">
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-end">
           <div className="lg:col-span-6">
             <h2 className="font-serif text-3xl font-normal text-espresso sm:text-4xl">
