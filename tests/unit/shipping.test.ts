@@ -66,18 +66,17 @@ describe("calculateShipping", () => {
     });
     expect(defaultPickup.feeGHS).toBe(0);
     expect(defaultPickup.deliveryMethod).toBe("pickup");
-    expect(defaultPickup.pickupStore).toBe("Osu Flagship, Accra");
+    expect(defaultPickup.pickupStore).toBe("SLIDESOL Accra");
+    expect(defaultPickup.zoneLabel).toBe("In-Store Pickup · SLIDESOL Accra");
 
     const customPickup = calculateShipping({
       country: "Ghana",
       deliveryMethod: "pickup",
-      pickupStore: "East Legon Salon, Accra",
+      pickupStore: "SLIDESOL Kumasi",
     });
     expect(customPickup.feeGHS).toBe(0);
-    expect(customPickup.pickupStore).toBe("East Legon Salon, Accra");
-    expect(customPickup.zoneLabel).toBe(
-      "In-Store Pickup · East Legon Salon, Accra"
-    );
+    expect(customPickup.pickupStore).toBe("SLIDESOL Kumasi");
+    expect(customPickup.zoneLabel).toBe("In-Store Pickup · SLIDESOL Kumasi");
   });
 
   it("quotes international DHL Express zones with customs notices", () => {
