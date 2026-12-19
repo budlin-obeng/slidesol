@@ -65,9 +65,8 @@ export function canonicalizeGhanaRegion(region: string): string | null {
 }
 
 export const GHANA_PICKUP_STORES = [
-  "Osu Flagship, Accra",
-  "East Legon Salon, Accra",
-  "Kumasi Stockist, Ashanti",
+  "SLIDESOL Accra",
+  "SLIDESOL Kumasi",
 ] as const;
 
 export interface ShippingQuote {
@@ -92,7 +91,7 @@ export function calculateShipping(params: {
 
   if (countryLower === "ghana") {
     if (params.deliveryMethod === "pickup") {
-      const store = (params.pickupStore || "").trim() || "Osu Flagship, Accra";
+      const store = (params.pickupStore || "").trim() || GHANA_PICKUP_STORES[0];
       return {
         courier: "Speedaf",
         deliveryMethod: "pickup",

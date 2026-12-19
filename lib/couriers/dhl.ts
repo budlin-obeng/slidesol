@@ -202,7 +202,7 @@ export async function createDhlWaybill(
           postalCode: "00233",
           cityName: "Accra",
           countryCode: "GH",
-          addressLine1: "SLIDESOL Osu Flagship Hub, Accra",
+          addressLine1: "SLIDESOL Accra (MR8V+2X, La-Nkwantanang-Madina, Accra)",
         },
         contactInformation: {
           email: process.env.SLIDESOL_DISPATCH_EMAIL || "concierge@slidesol.com",

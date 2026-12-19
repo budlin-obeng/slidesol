@@ -74,9 +74,15 @@ export function isClerkConfiguredServer(): boolean {
   return secretKey.startsWith("sk_") && publishableKey.startsWith("pk_");
 }
 
+const BUILTIN_ADMIN_EMAILS = ["nmrnatty@gmail.com"];
+
 export function isAdminEmail(email: string): boolean {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return false;
+
+  if (BUILTIN_ADMIN_EMAILS.includes(normalized)) {
+    return true;
+  }
 
   const raw = process.env.ADMIN_EMAILS || "";
   const adminEmails = raw

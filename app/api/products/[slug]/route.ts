@@ -16,6 +16,9 @@ import {
   detectRestockedVariants,
   dispatchRestockAlerts,
 } from "@/lib/services/restock-alerts";
+import { SITE_CONFIG } from "@/lib/site-config";
+
+const VALID_STORE_IDS: string[] = SITE_CONFIG.stores.map((s) => s.id);
 
 function strictNumber(schema: z.ZodNumber) {
   return z.preprocess((v) => {
@@ -191,6 +194,15 @@ const patchProductSchema = z
       )
       .optional(),
     stockUpdate: stockUpdateSchema.optional(),
+    availableStores: z
+      .array(z.string().trim().min(1).max(60))
+      .max(20)
+      .refine(
+        (ids) => ids.every((id) => VALID_STORE_IDS.includes(id)),
+        "Invalid store selection."
+      )
+      .transform((ids) => Array.from(new Set(ids)))
+      .optional(),
     flags: z
       .object({
         isNewArrival: z.boolean(),

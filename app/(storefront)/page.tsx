@@ -1,4 +1,5 @@
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight } from "lucide-react";
@@ -7,8 +8,18 @@ import { ProductCard } from "@/components/storefront/ProductCard";
 import { NewsletterSection } from "@/components/storefront/NewsletterSection";
 import { ScrollReveal } from "@/components/storefront/ScrollReveal";
 import { getAllProductsSafe } from "@/lib/catalog-service";
+import { SITE_CONFIG } from "@/lib/site-config";
+import { safeJsonLd } from "@/lib/safe-jsonld";
 
 export const revalidate = 300;
+
+export const metadata: Metadata = {
+  title: "SLIDESOL — Luxury Slippers & Lifestyle Slides in Ghana (Accra & Kumasi)",
+  description: SITE_CONFIG.tagline,
+  alternates: {
+    canonical: "/",
+  },
+};
 
 const HAS_HERO_VIDEO = false;
 const FALLBACK_CATEGORY_IMAGE = "/images/products/sld-001-speaker.jpg";
@@ -57,8 +68,29 @@ export default async function HomePage() {
     };
   }).filter((cat) => cat.hasExact);
 
+  const featuredItemListJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: "SLIDESOL Available Now — Luxury Slippers in Ghana",
+    url: SITE_CONFIG.url,
+    numberOfItems: availableProducts.length,
+    itemListElement: availableProducts.slice(0, 12).map((product, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: product.name,
+      url: `${SITE_CONFIG.url}/product/${product.slug}`,
+      image: product.images.speaker.startsWith("http")
+        ? product.images.speaker
+        : `${SITE_CONFIG.url}${product.images.speaker}`,
+    })),
+  };
+
   return (
     <div className="min-w-0">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(featuredItemListJsonLd) }}
+      />
       {/* 1. Hero */}
       <HeroVideo hasHeroVideo={HAS_HERO_VIDEO} />
 

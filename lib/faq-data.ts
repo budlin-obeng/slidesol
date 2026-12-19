@@ -61,7 +61,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     category: "Returns",
     question: "What is your return and size exchange policy?",
     answer:
-      "Unworn slippers in their original dust bag and box may be returned or exchanged within 14 calendar days of delivery. Always try slippers indoors on a clean surface first, as scuffed outsoles cannot be accepted. Start a request inside My SLIDESOL (/account) or drop off at our Osu Flagship.",
+      "Unworn slippers in their original dust bag and box may be returned or exchanged within 14 calendar days of delivery. Always try slippers indoors on a clean surface first, as scuffed outsoles cannot be accepted. Start a request inside My SLIDESOL (/account) or drop off at our Accra or Kumasi store.",
   },
   {
     id: "ret-refund",

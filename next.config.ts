@@ -125,7 +125,9 @@ const contentSecurityPolicy = [
     "https://*.clerk.com",
     "https://challenges.cloudflare.com",
     "https://checkout.paystack.com",
-    "https://js.paystack.co"
+    "https://js.paystack.co",
+    "https://maps.google.com",
+    "https://www.google.com"
   ),
   "worker-src 'self' blob:",
   "child-src 'self' blob:",

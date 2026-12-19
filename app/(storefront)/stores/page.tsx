@@ -59,89 +59,108 @@ export default function StoresPage() {
         postalCode: store.ghanaPostGps,
         addressCountry: "GH",
       },
+      geo: {
+        "@type": "GeoCoordinates",
+        latitude: store.coordinates.lat,
+        longitude: store.coordinates.lng,
+      },
     })),
   };
 
   return (
-    <div className="mx-auto max-w-[1280px] px-6 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
+    <div className="mx-auto max-w-[1280px] px-4 pt-24 pb-20 sm:px-8 sm:pt-28 sm:pb-24 lg:px-10">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(storesJsonLd) }}
       />
       <div className="border-b border-hairline pb-8">
-        <p className="text-xs font-medium text-ink-muted">Visit us</p>
+        <p className="text-xs font-medium text-ink-muted">Visit us in Ghana</p>
         <h1 className="mt-2 font-serif text-3xl font-light text-espresso sm:text-4xl lg:text-5xl">
           Stores
         </h1>
         <p className="mt-3 max-w-xl text-sm leading-relaxed text-ink-secondary">
-          Try on slippers in person in Accra and Kumasi. Walk-ins are welcome.
+          Try on slippers in person at our Accra and Kumasi shops. Walk-ins are welcome.
         </p>
       </div>
 
-      <div className="mt-10 grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
-        {SITE_CONFIG.stores.map((store, idx) => {
-          const mapQuery = encodeURIComponent(
-            `${store.address}, ${store.city}, ${store.country}`
-          );
-          const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${mapQuery}`;
-          const appleMapsUrl = `https://maps.apple.com/?q=${mapQuery}`;
+      <div className="mt-10 grid grid-cols-1 gap-6 sm:gap-8 md:grid-cols-2">
+        {SITE_CONFIG.stores.map((store) => {
+          const { lat, lng } = store.coordinates;
+          const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+          const appleMapsUrl = `https://maps.apple.com/?ll=${lat},${lng}&q=${encodeURIComponent(store.name)}`;
+          const embedMapUrl = `https://maps.google.com/maps?q=${lat},${lng}&z=16&output=embed`;
           const telHref = `tel:${store.phone.replace(/[^+\d]/g, "")}`;
 
           return (
             <article
               key={store.id}
-              className={`flex flex-col justify-between border border-hairline bg-studio p-5 sm:p-7 ${
-                idx === 2 ? "sm:col-span-2 lg:col-span-1" : ""
-              }`}
+              className="flex flex-col justify-between border border-hairline bg-studio overflow-hidden"
             >
               <div>
-                <p className="text-xs font-medium text-coffee">
-                  {store.city} · {store.region}
-                </p>
-                <h2 className="mt-2 font-serif text-2xl font-normal text-espresso">
-                  {store.name}
-                </h2>
+                <div className="relative aspect-[16/10] w-full border-b border-hairline bg-cream">
+                  <iframe
+                    src={embedMapUrl}
+                    title={`${store.name} map location`}
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                    className="h-full w-full border-0"
+                    allowFullScreen
+                  />
+                </div>
 
-                <div className="mt-5 space-y-3 text-xs text-ink-secondary">
-                  <p className="flex items-start gap-2.5">
-                    <MapPin
-                      size={16}
-                      strokeWidth={1.5}
-                      className="mt-0.5 text-ink-muted shrink-0"
-                    />
-                    <span>
-                      {store.address}
-                      <br />
-                      <span className="text-ink-muted tabular-nums">
-                        GhanaPost GPS: {store.ghanaPostGps}
+                <div className="p-5 sm:p-7 pb-0 sm:pb-0">
+                  <p className="text-xs font-medium text-coffee">
+                    {store.city} · {store.region}
+                  </p>
+                  <h2 className="mt-2 font-serif text-2xl font-normal text-espresso">
+                    {store.name}
+                  </h2>
+
+                  <div className="mt-5 space-y-3 text-xs text-ink-secondary">
+                    <p className="flex items-start gap-2.5">
+                      <MapPin
+                        size={16}
+                        strokeWidth={1.5}
+                        className="mt-0.5 text-ink-muted shrink-0"
+                      />
+                      <span>
+                        {store.address}
+                        <br />
+                        <span className="text-ink-muted tabular-nums">
+                          Plus Code: {store.plusCode} · GhanaPost GPS: {store.ghanaPostGps}
+                        </span>
+                        <br />
+                        <span className="text-ink-muted tabular-nums">
+                          Coordinates: {lat.toFixed(6)}, {lng.toFixed(6)}
+                        </span>
                       </span>
-                    </span>
-                  </p>
-                  <p className="flex items-start gap-2.5">
-                    <Clock
-                      size={16}
-                      strokeWidth={1.5}
-                      className="mt-0.5 text-ink-muted shrink-0"
-                    />
-                    <span className="tabular-nums">{store.hours}</span>
-                  </p>
-                  <p className="flex items-center gap-2.5">
-                    <Phone
-                      size={16}
-                      strokeWidth={1.5}
-                      className="text-ink-muted shrink-0"
-                    />
-                    <a
-                      href={telHref}
-                      className="inline-flex min-h-[44px] lg:min-h-0 items-center tabular-nums text-espresso hover:text-coffee underline underline-offset-4"
-                    >
-                      {store.phone}
-                    </a>
-                  </p>
+                    </p>
+                    <p className="flex items-start gap-2.5">
+                      <Clock
+                        size={16}
+                        strokeWidth={1.5}
+                        className="mt-0.5 text-ink-muted shrink-0"
+                      />
+                      <span className="tabular-nums">{store.hours}</span>
+                    </p>
+                    <p className="flex items-center gap-2.5">
+                      <Phone
+                        size={16}
+                        strokeWidth={1.5}
+                        className="text-ink-muted shrink-0"
+                      />
+                      <a
+                        href={telHref}
+                        className="inline-flex min-h-[44px] lg:min-h-0 items-center tabular-nums text-espresso hover:text-coffee underline underline-offset-4"
+                      >
+                        {store.phone}
+                      </a>
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <div className="mt-6 space-y-4 border-t border-hairline pt-4">
+              <div className="mt-6 space-y-4 border-t border-hairline mx-5 mb-5 pt-4 sm:mx-7 sm:mb-7">
                 <div>
                   <p className="text-[11px] font-medium text-ink-muted mb-2">
                     Available in store

@@ -18,10 +18,14 @@ import {
   Link2,
   ChevronDown,
   ChevronUp,
+  MapPin,
 } from "lucide-react";
 import { formatGHS } from "@/lib/currency";
 import { safeFetchJson } from "@/lib/http";
+import { SITE_CONFIG } from "@/lib/site-config";
 import type { SerializedProduct } from "@/lib/catalog-service";
+
+const ALL_STORE_IDS: string[] = SITE_CONFIG.stores.map((s) => s.id);
 
 const DEFAULT_SIZES = ["37", "38", "39", "40", "41", "42", "43", "44", "45"];
 const DEFAULT_SPEAKER_IMG = "/images/products/sld-001-speaker.jpg";
@@ -218,6 +222,9 @@ export default function AdminProductsPage() {
   const [colorways, setColorways] = useState<ColorwayDraft[]>(() => [
     makeColorwayDraft(0),
   ]);
+  const [availableStores, setAvailableStores] = useState<string[]>(() => [
+    ...ALL_STORE_IDS,
+  ]);
   const [isNewArrival, setIsNewArrival] = useState(true);
   const [isBestSeller, setIsBestSeller] = useState(false);
   const [isFeatured, setIsFeatured] = useState(true);
@@ -280,6 +287,7 @@ export default function AdminProductsPage() {
     setOnFootImg("");
     setUrlOpenSlots({ speaker: false, side: false, top: false, onFoot: false });
     setColorways([makeColorwayDraft(0)]);
+    setAvailableStores([...ALL_STORE_IDS]);
     setIsNewArrival(true);
     setIsBestSeller(false);
     setIsFeatured(true);
@@ -343,6 +351,11 @@ export default function AdminProductsPage() {
         : [makeColorwayDraft(0)];
 
     setColorways(mappedColorways);
+    setAvailableStores(
+      Array.isArray(p.availableStores)
+        ? p.availableStores.filter((id) => ALL_STORE_IDS.includes(id))
+        : [...ALL_STORE_IDS]
+    );
     setIsNewArrival(p.flags.isNewArrival);
     setIsBestSeller(p.flags.isBestSeller);
     setIsFeatured(p.flags.isFeatured);
@@ -356,6 +369,14 @@ export default function AdminProductsPage() {
 
   function addColorway() {
     setColorways((prev) => [...prev, makeColorwayDraft(prev.length)]);
+  }
+
+  function toggleAvailableStore(storeId: string) {
+    setAvailableStores((prev) =>
+      prev.includes(storeId)
+        ? prev.filter((id) => id !== storeId)
+        : [...prev, storeId]
+    );
   }
 
   function removeColorway(id: string) {
@@ -642,6 +663,7 @@ export default function AdminProductsPage() {
             : {}),
       },
       variants: cleanedVariants,
+      availableStores,
       flags: { isNewArrival, isBestSeller, isFeatured },
     };
 
@@ -1518,6 +1540,60 @@ export default function AdminProductsPage() {
             </div>
           </div>
 
+          {/* Store Availability */}
+          <div className="space-y-3 rounded-[6px] border border-hairline bg-alabaster/40 p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-medium text-espresso">
+                  <MapPin size={15} strokeWidth={1.5} className="text-coffee" />
+                  <span>Store availability</span>
+                </p>
+                <p className="mt-0.5 text-[11px] text-ink-muted">
+                  Tick the SLIDESOL shops where this slipper is stocked (leave both unticked for online-only).
+                </p>
+              </div>
+              <span className="text-[11px] font-medium text-coffee tabular-nums">
+                {availableStores.length === 0
+                  ? "Online only"
+                  : `${availableStores.length} of ${SITE_CONFIG.stores.length} selected`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {SITE_CONFIG.stores.map((store) => {
+                const checked = availableStores.includes(store.id);
+                const checkboxId = `store-availability-${store.id}`;
+                return (
+                  <label
+                    key={store.id}
+                    htmlFor={checkboxId}
+                    className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-[4px] border p-3 transition-colors duration-150 ${
+                      checked
+                        ? "border-coffee bg-studio"
+                        : "border-hairline bg-studio/60 hover:border-espresso/40"
+                    }`}
+                  >
+                    <input
+                      id={checkboxId}
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleAvailableStore(store.id)}
+                      className={`mt-0.5 h-4 w-4 shrink-0 accent-coffee ${FOCUS_RING}`}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-medium text-espresso">
+                        {store.name}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-ink-muted">
+                        {store.address} · {store.plusCode}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
             <label
               htmlFor="flag-new-arrival"
@@ -1650,6 +1726,21 @@ export default function AdminProductsPage() {
                           <span>{p.category}</span>
                           <span>·</span>
                           <span>{totalStock} in stock</span>
+                          <span>·</span>
+                          <span>
+                            {(() => {
+                              const storeCities = SITE_CONFIG.stores
+                                .filter((s) =>
+                                  (p.availableStores ?? ALL_STORE_IDS).includes(
+                                    s.id
+                                  )
+                                )
+                                .map((s) => s.city);
+                              return storeCities.length > 0
+                                ? storeCities.join(", ")
+                                : "Online only";
+                            })()}
+                          </span>
                           <span>·</span>
                           <span className="inline-flex items-center gap-1">
                             {p.variants.map((v, vIdx) => (
@@ -1830,6 +1921,21 @@ export default function AdminProductsPage() {
                               </p>
                               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
                                 <span>{p.collectionName}</span>
+                                <span>·</span>
+                                <span>
+                                  {(() => {
+                                    const storeCities = SITE_CONFIG.stores
+                                      .filter((s) =>
+                                        (
+                                          p.availableStores ?? ALL_STORE_IDS
+                                        ).includes(s.id)
+                                      )
+                                      .map((s) => s.city);
+                                    return storeCities.length > 0
+                                      ? storeCities.join(", ")
+                                      : "Online only";
+                                  })()}
+                                </span>
                                 <span>·</span>
                                 <span className="inline-flex items-center gap-1">
                                   {p.variants.map((v, vIdx) => (

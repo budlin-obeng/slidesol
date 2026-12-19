@@ -10,6 +10,9 @@ import {
   ALLOWED_IMAGE_URL_ERROR,
   isAllowedProductImageUrl,
 } from "@/lib/image-validation";
+import { SITE_CONFIG } from "@/lib/site-config";
+
+const VALID_STORE_IDS: string[] = SITE_CONFIG.stores.map((s) => s.id);
 
 const MAX_AUTO_CODE_NUMBER = 999_999_999;
 
@@ -138,6 +141,16 @@ const createProductSchema = z.object({
       },
       "Duplicate colorway names are not allowed."
     ),
+  availableStores: z
+    .array(z.string().trim().min(1).max(60))
+    .max(20)
+    .refine(
+      (ids) => ids.every((id) => VALID_STORE_IDS.includes(id)),
+      "Invalid store selection."
+    )
+    .transform((ids) => Array.from(new Set(ids)))
+    .optional()
+    .default(() => [...VALID_STORE_IDS]),
   flags: z
     .object({
       isNewArrival: z.boolean().optional(),
@@ -501,6 +514,7 @@ export async function POST(request: NextRequest) {
             ...(onFootImage ? { onFoot: onFootImage } : {}),
           },
           variants: cleanedVariants,
+          availableStores: data.availableStores,
           flags: {
             isNewArrival: Boolean(data.flags?.isNewArrival),
             isBestSeller: Boolean(data.flags?.isBestSeller),

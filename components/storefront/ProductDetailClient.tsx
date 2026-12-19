@@ -1023,33 +1023,49 @@ export function ProductDetailClient({
               {
                 id: "stores",
                 title: "In stores",
-                content: (
-                  <div className="space-y-3 text-xs text-ink-secondary">
-                    {SITE_CONFIG.stores.map((store) => (
-                      <div
-                        key={store.id}
-                        className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3 border-b border-hairline pb-2.5 last:border-b-0 last:pb-0"
-                      >
-                        <div className="flex items-start gap-2">
-                          <MapPin size={16} strokeWidth={1.5} className="mt-0.5 text-coffee shrink-0" />
-                          <div>
-                            <p className="font-medium text-espresso">{store.name}</p>
-                            <p className="text-ink-muted">{store.address}</p>
+                content: (() => {
+                  const stockedStores = SITE_CONFIG.stores.filter((store) =>
+                    (
+                      product.availableStores ??
+                      SITE_CONFIG.stores.map((s) => s.id)
+                    ).includes(store.id)
+                  );
+                  return (
+                    <div className="space-y-3 text-xs text-ink-secondary">
+                      {stockedStores.length > 0 ? (
+                        stockedStores.map((store) => (
+                          <div
+                            key={store.id}
+                            className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3 border-b border-hairline pb-2.5 last:border-b-0 last:pb-0"
+                          >
+                            <div className="flex items-start gap-2">
+                              <MapPin size={16} strokeWidth={1.5} className="mt-0.5 text-coffee shrink-0" />
+                              <div>
+                                <p className="font-medium text-espresso">{store.name}</p>
+                                <p className="text-ink-muted">
+                                  {store.address} · {store.plusCode}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="shrink-0 font-medium text-coffee sm:text-right">
+                              {store.city} stock · Call store to confirm size
+                            </span>
                           </div>
-                        </div>
-                        <span className="shrink-0 font-medium text-coffee sm:text-right">
-                          Accra stock · Call store to confirm size
-                        </span>
-                      </div>
-                    ))}
-                    <Link
-                      href="/stores"
-                      className="inline-flex min-h-[44px] lg:min-h-0 lg:pt-1 items-center font-medium text-espresso underline underline-offset-4 hover:text-coffee"
-                    >
-                      See store locations
-                    </Link>
-                  </div>
-                ),
+                        ))
+                      ) : (
+                        <p className="text-sm text-ink-secondary leading-relaxed">
+                          Available online only — ships nationwide via Speedaf and worldwide via DHL.
+                        </p>
+                      )}
+                      <Link
+                        href="/stores"
+                        className="inline-flex min-h-[44px] lg:min-h-0 lg:pt-1 items-center font-medium text-espresso underline underline-offset-4 hover:text-coffee"
+                      >
+                        See store locations
+                      </Link>
+                    </div>
+                  );
+                })(),
               },
               {
                 id: "returns",

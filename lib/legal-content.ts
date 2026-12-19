@@ -133,7 +133,7 @@ export const LEGAL_DOCUMENTS: Record<string, LegalDocument> = {
       {
         heading: "How to start a return or exchange",
         body: [
-          "Submit a self-service Return or Exchange request inside My SLIDESOL (/account) using your order number, or reach Client Services via WhatsApp for Accra drop-off at our Osu Flagship.",
+          "Submit a self-service Return or Exchange request inside My SLIDESOL (/account) using your order number, or reach Client Services via WhatsApp for drop-off at our Accra or Kumasi store.",
         ],
       },
       {

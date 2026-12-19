@@ -189,7 +189,7 @@ export async function createSpeedafWaybill(
     senderCountryCode: "GH",
     senderProvinceName: "Greater Accra",
     senderCityName: "Accra",
-    senderAddress: "Osu Flagship Dispatch Hub, Accra",
+    senderAddress: "SLIDESOL Accra (MR8V+2X, La-Nkwantanang-Madina, Accra)",
     receiverName: order.customer.fullName,
     receiverPhone: order.customer.phone,
     receiverEmail: order.customer.email,

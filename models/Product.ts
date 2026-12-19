@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
+import { SITE_CONFIG } from "@/lib/site-config";
 
 export interface ISizeStock {
   size: string;
@@ -36,6 +37,7 @@ export interface IProduct extends Document {
     onFoot?: string;
   };
   variants: IProductVariant[];
+  availableStores: string[];
   flags: {
     isNewArrival: boolean;
     isBestSeller: boolean;
@@ -110,6 +112,11 @@ const ProductSchema = new Schema<IProduct>(
       onFoot: { type: String, trim: true },
     },
     variants: { type: [VariantSchema], required: true, default: [] },
+    availableStores: {
+      type: [String],
+      default: () => SITE_CONFIG.stores.map((s) => s.id),
+      index: true,
+    },
     flags: {
       isNewArrival: { type: Boolean, default: false, index: true },
       isBestSeller: { type: Boolean, default: false, index: true },

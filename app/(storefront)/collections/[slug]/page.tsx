@@ -95,11 +95,36 @@ export default async function CollectionPage({
     ],
   };
 
+  const collectionItemListJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: `${copy.title} | SLIDESOL`,
+    description: copy.subtitle,
+    url: `${SITE_CONFIG.url}/collections/${encodeURIComponent(slug)}`,
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: initialProducts.length,
+      itemListElement: initialProducts.slice(0, 24).map((product, index) => ({
+        "@type": "ListItem",
+        position: index + 1,
+        name: product.name,
+        url: `${SITE_CONFIG.url}/product/${product.slug}`,
+        image: product.images.speaker.startsWith("http")
+          ? product.images.speaker
+          : `${SITE_CONFIG.url}${product.images.speaker}`,
+      })),
+    },
+  };
+
   return (
     <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(collectionItemListJsonLd) }}
       />
       <Suspense
         fallback={

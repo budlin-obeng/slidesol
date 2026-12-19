@@ -89,7 +89,7 @@ export async function dispatchOrderStageNotifications(
   const logs: INotificationLog[] = [];
   const fulfillmentFragment =
     payload.deliveryMethod === "pickup"
-      ? ` In-store pickup: ${payload.pickupStore?.trim() || "Osu Flagship, Accra"}.`
+      ? ` In-store pickup: ${payload.pickupStore?.trim() || "SLIDESOL Accra"}.`
       : payload.trackingNumber
         ? ` Courier: ${payload.courier} (${payload.trackingNumber}).`
         : ` Courier: ${payload.courier}.`;

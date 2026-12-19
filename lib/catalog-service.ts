@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { connectDB } from "@/lib/db";
+import { SITE_CONFIG } from "@/lib/site-config";
 import Product, { IProduct } from "@/models/Product";
 
 export interface SerializedVariantImages {
@@ -33,6 +34,7 @@ export interface SerializedProduct {
     sizes: { size: string; stock: number }[];
     images?: SerializedVariantImages;
   }[];
+  availableStores: string[];
   flags: {
     isNewArrival: boolean;
     isBestSeller: boolean;
@@ -63,6 +65,7 @@ type LeanProductDoc = Pick<
   | "flags"
 > & {
   _id: unknown;
+  availableStores?: string[];
   createdAt?: Date | string;
 };
 
@@ -92,6 +95,17 @@ export function serializeProduct(d: LeanProductDoc): SerializedProduct {
       ? d.images.onFoot.trim()
       : undefined;
 
+  const validStoreIds = new Set<string>(SITE_CONFIG.stores.map((s) => s.id));
+  const availableStores = Array.isArray(d.availableStores)
+    ? Array.from(
+        new Set(
+          d.availableStores.filter(
+            (id): id is string => typeof id === "string" && validStoreIds.has(id)
+          )
+        )
+      )
+    : SITE_CONFIG.stores.map((s) => s.id);
+
   return {
     _id: String(d._id),
     productCode: d.productCode,
@@ -118,6 +132,7 @@ export function serializeProduct(d: LeanProductDoc): SerializedProduct {
         ...(variantImages ? { images: variantImages } : {}),
       };
     }),
+    availableStores,
     flags: d.flags,
     createdAt: d.createdAt ? new Date(d.createdAt).toISOString() : undefined,
   };

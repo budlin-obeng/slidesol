@@ -197,7 +197,7 @@ export async function PATCH(
       order.deliveryMethod = "pickup";
       order.courier = "Speedaf";
       if (!order.pickupStore) {
-        order.pickupStore = order.shippingAddress.city || "Osu Flagship, Accra";
+        order.pickupStore = order.shippingAddress.city || "SLIDESOL Accra";
       }
       metadataChanged = true;
     } else if (data.courier) {

@@ -1,7 +1,14 @@
+const CANONICAL_SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL || "https://slidesol.com"
+)
+  .trim()
+  .replace(/\/+$/, "");
+
 export const SITE_CONFIG = {
   name: "SLIDESOL",
-  tagline: "Imported luxury slippers curated for warm-climate ease and global movement",
-  url: process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
+  tagline:
+    "Ghanaian luxury slipper & lifestyle slide brand with shops in Accra and Kumasi — nationwide Ghana Speedaf delivery and worldwide DHL shipping.",
+  url: CANONICAL_SITE_URL,
   contact: {
     email: "concierge@slidesol.com",
     phone: "+233 30 274 8810",
@@ -17,40 +24,38 @@ export const SITE_CONFIG = {
   },
   stores: [
     {
-      id: "accra-osu",
-      name: "SLIDESOL Osu Flagship",
+      id: "accra",
+      name: "SLIDESOL Accra",
       city: "Accra",
       region: "Greater Accra",
       country: "Ghana",
-      address: "14 Cantonments Road, Osu RE, Accra",
-      ghanaPostGps: "GA-054-2291",
-      hours: "Mon–Sat: 10:00 AM – 7:00 PM · Sun: 1:00 PM – 6:00 PM",
+      address: "La-Nkwantanang-Madina, Accra",
+      plusCode: "MR8V+2X Accra",
+      ghanaPostGps: "GD-110-6313",
+      coordinates: {
+        lat: 5.665063,
+        lng: -0.155063,
+      },
+      hours: "Mon–Sat: 9:00 AM – 7:00 PM · Sun: Closed",
       phone: "+233 30 274 8810",
-      services: ["Full slipper archive", "In-store size fitting", "Order pickup & exchanges"],
+      services: ["Full slipper collection", "In-store size fitting", "Order pickup & exchanges"],
     },
     {
-      id: "accra-east-legon",
-      name: "SLIDESOL East Legon Salon",
-      city: "Accra",
-      region: "Greater Accra",
-      country: "Ghana",
-      address: "28 Boundary Road, East Legon, Accra",
-      ghanaPostGps: "GD-112-8410",
-      hours: "Mon–Sat: 10:00 AM – 7:00 PM · Sun: Closed",
-      phone: "+233 30 274 8824",
-      services: ["Seasonal releases", "Care & leather conditioning", "Same-day Accra dispatch"],
-    },
-    {
-      id: "kumasi-nhyiaeso",
-      name: "SLIDESOL Kumasi Stockist",
+      id: "kumasi",
+      name: "SLIDESOL Kumasi",
       city: "Kumasi",
       region: "Ashanti",
       country: "Ghana",
-      address: "7 Hudson Road, Nhyiaeso, Kumasi",
-      ghanaPostGps: "AK-039-4418",
-      hours: "Mon–Sat: 9:30 AM – 6:00 PM · Sun: Closed",
+      address: "Pinanko Road, Adum, Kumasi",
+      plusCode: "M9VG+FR Kumasi",
+      ghanaPostGps: "AK-010-1295",
+      coordinates: {
+        lat: 6.693688,
+        lng: -1.622938,
+      },
+      hours: "Mon–Sat: 9:00 AM – 6:30 PM · Sun: Closed",
       phone: "+233 32 204 1920",
-      services: ["Core leather collection", "Speedaf pickup point"],
+      services: ["Full slipper collection", "In-store size fitting", "Order pickup & exchanges"],
     },
   ],
   sizeChart: [
