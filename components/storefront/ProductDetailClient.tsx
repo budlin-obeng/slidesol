@@ -1115,18 +1115,29 @@ export function ProductDetailClient({
       {/* Recently Viewed (from localStorage) */}
       {recentExcludingCurrent.length > 0 && (
         <section className="mt-16 sm:mt-24 border-t border-hairline pt-12 sm:pt-16">
-          <h2 className="font-serif text-2xl sm:text-3xl font-light text-espresso">
-            Recently viewed
-          </h2>
-          <div className="mt-6 sm:mt-8 grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-5">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 className="font-serif text-2xl sm:text-3xl font-light text-espresso">
+              Recently viewed
+            </h2>
+            {recentExcludingCurrent.length > 1 && (
+              <span className="text-[11px] font-medium text-ink-muted sm:hidden">
+                Swipe →
+              </span>
+            )}
+          </div>
+          <div className="no-scrollbar mt-6 -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 snap-x snap-mandatory scroll-pl-4 sm:mt-8 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-x-6 sm:gap-y-8 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
             {recentExcludingCurrent.slice(0, 5).map((item) => (
-              <Link key={item.slug} href={`/product/${item.slug}`} className="group block min-w-0">
+              <Link
+                key={item.slug}
+                href={`/product/${item.slug}`}
+                className="group block w-[54%] min-w-[168px] max-w-[210px] shrink-0 snap-start sm:w-auto sm:min-w-0 sm:max-w-none"
+              >
                 <div className="relative aspect-[3/4] border border-hairline bg-studio overflow-hidden">
                   <Image
                     src={resolveImageSrc(item.image)}
                     alt={item.name}
                     fill
-                    sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
+                    sizes="(max-width: 640px) 54vw, (max-width: 1024px) 33vw, 20vw"
                     onError={() => markImageFailed(item.image)}
                     className="object-cover transition-transform duration-500 ease-editorial group-hover:scale-[1.03]"
                   />
@@ -1146,12 +1157,24 @@ export function ProductDetailClient({
       {/* Related Products */}
       {relatedProducts.length > 0 && (
         <section className="mt-16 sm:mt-24 border-t border-hairline pt-12 sm:pt-16">
-          <h2 className="font-serif text-2xl sm:text-3xl font-light text-espresso">
-            You may also like
-          </h2>
-          <div className="mt-6 sm:mt-8 grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-14 lg:grid-cols-4">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 className="font-serif text-2xl sm:text-3xl font-light text-espresso">
+              You may also like
+            </h2>
+            {relatedProducts.length > 1 && (
+              <span className="text-[11px] font-medium text-ink-muted sm:hidden">
+                Swipe →
+              </span>
+            )}
+          </div>
+          <div className="no-scrollbar mt-6 -mx-4 flex gap-3.5 overflow-x-auto px-4 pb-2 snap-x snap-mandatory scroll-pl-4 sm:mt-8 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-x-6 sm:gap-y-14 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
             {relatedProducts.slice(0, 4).map((p) => (
-              <ProductCard key={p._id} product={p} />
+              <div
+                key={p._id}
+                className="w-[66%] min-w-[215px] max-w-[270px] shrink-0 snap-start sm:w-auto sm:min-w-0 sm:max-w-none"
+              >
+                <ProductCard product={p} />
+              </div>
             ))}
           </div>
         </section>

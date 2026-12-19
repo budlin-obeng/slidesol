@@ -87,6 +87,15 @@
   }
 }
 
+/* Hide scrollbars on horizontal touch carousels while preserving swipe scroll */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Explicit hex/rgba fallbacks for older Android browsers & WebViews lacking oklch()/color-mix() */
 @supports not (color: color-mix(in oklab, white, black)) {
   .bg-alabaster,
